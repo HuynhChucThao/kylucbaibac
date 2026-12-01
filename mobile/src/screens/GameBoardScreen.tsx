@@ -4,12 +4,12 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { ConfirmModal, ConfirmVariant, ScoreCell } from '../components';
 import { useGameStore } from '../store/useGameStore';
 import { PenaltyRule, RANK_LABELS, Round, RoundEvent } from '../types/game';
 import { BRUTAL_BORDER, BRUTAL_BUTTON, THEME } from '../theme/neoBrutal';
@@ -40,6 +40,7 @@ export function GameBoardScreen() {
     closeBoardReview,
     continuePlaying,
     resetGame,
+    saveAndExitGame,
   } = useGameStore();
 
   const { width: winWidth, height: winHeight } = useWindowDimensions();
@@ -62,10 +63,7 @@ export function GameBoardScreen() {
   // Option 2: Inline quick-penalty state using the 4 shared player cards
   const [penaltyMenuOpen, setPenaltyMenuOpen] = useState<boolean>(false);
   const [activeRule, setActiveRule] = useState<PenaltyRule | null>(null);
-  const [isChainChop, setIsChainChop] = useState<boolean>(false);
   const [penaltyPicks, setPenaltyPicks] = useState<string[]>([]);
-  const [chainPts1, setChainPts1] = useState<string>('2');
-  const [chainPts2, setChainPts2] = useState<string>('4');
 
   const enabledRules = useMemo(
     () => penaltyRules.filter((r) => r.enabled),
@@ -115,7 +113,7 @@ export function GameBoardScreen() {
       round.entries.forEach((entry) => {
         const prev = running[entry.playerId] ?? 0;
         const rawNext = prev + entry.totalDelta;
-        const next = preventNegativeScore ? Math.max(0, rawNext) : rawNext;
+        const next = preventNegativeScore && rawNext < 0 ? prev : rawNext;
         running[entry.playerId] = next;
         effectiveDeltaByPlayer[entry.playerId] = next - prev;
       });
@@ -137,7 +135,6 @@ export function GameBoardScreen() {
 
   const cancelPenaltyMode = () => {
     setActiveRule(null);
-    setIsChainChop(false);
     setPenaltyPicks([]);
   };
 
@@ -148,10 +145,7 @@ export function GameBoardScreen() {
       return;
     }
     setActiveRule(rule);
-    setIsChainChop(false);
     setPenaltyPicks([]);
-    setChainPts1(String(Math.abs(rule.points)));
-    setChainPts2('4');
   };
 
   const handleTapPlayerForPenalty = (playerId: string) => {
@@ -244,94 +238,30 @@ export function GameBoardScreen() {
       return;
     }
 
-    // transfer mode (1-1 or chain chop)
+    // transfer mode (1-1)
     if (penaltyPicks.includes(playerId)) {
       setPenaltyPicks((prev) => prev.filter((id) => id !== playerId));
       return;
     }
 
     const nextPicks = [...penaltyPicks, playerId];
-
-    if (!isChainChop) {
-      if (nextPicks.length === 2) {
-        setPendingEvents((prev) => [
-          ...prev,
-          {
-            id: `ev-${Date.now()}-${Math.random()}`,
-            ruleId: activeRule.id,
-            label: activeRule.label,
-            mode: 'transfer',
-            points: activeRule.points,
-            fromPlayerId: nextPicks[0],
-            toPlayerId: nextPicks[1],
-          },
-        ]);
-        cancelPenaltyMode();
-      } else {
-        setPenaltyPicks(nextPicks);
-      }
-      return;
-    }
-
-    if (nextPicks.length <= 3) {
+    if (nextPicks.length === 2) {
+      setPendingEvents((prev) => [
+        ...prev,
+        {
+          id: `ev-${Date.now()}-${Math.random()}`,
+          ruleId: activeRule.id,
+          label: activeRule.label,
+          mode: 'transfer',
+          points: activeRule.points,
+          fromPlayerId: nextPicks[0],
+          toPlayerId: nextPicks[1],
+        },
+      ]);
+      cancelPenaltyMode();
+    } else {
       setPenaltyPicks(nextPicks);
     }
-  };
-
-  const handleApplyChainChop = (mode: 'stack_from' | 'stack_to' | 'split') => {
-    if (!activeRule || penaltyPicks.length !== 3) return;
-    const [p1Id, p2Id, p3Id] = penaltyPicks;
-    const basePts = Math.abs(activeRule.points);
-    const p1 = Math.abs(parseInt(chainPts1, 10) || basePts);
-    const p2 = Math.abs(parseInt(chainPts2, 10) || basePts);
-    const total = p1 + p2;
-
-    const newEvents: RoundEvent[] = [];
-    if (mode === 'stack_from') {
-      newEvents.push({
-        id: `ev-${Date.now()}-${Math.random()}`,
-        ruleId: activeRule.id,
-        label: `${activeRule.label} (Dồn)`,
-        mode: 'transfer',
-        points: total,
-        fromPlayerId: p1Id,
-        toPlayerId: p3Id,
-      });
-    } else if (mode === 'stack_to') {
-      newEvents.push({
-        id: `ev-${Date.now()}-${Math.random()}`,
-        ruleId: activeRule.id,
-        label: `${activeRule.label} (Dồn)`,
-        mode: 'transfer',
-        points: total,
-        fromPlayerId: p2Id,
-        toPlayerId: p3Id,
-      });
-    } else {
-      newEvents.push(
-        {
-          id: `ev-${Date.now()}-1-${Math.random()}`,
-          ruleId: activeRule.id,
-          label: activeRule.label,
-          mode: 'transfer',
-          points: p1,
-          fromPlayerId: p1Id,
-          toPlayerId: p3Id,
-        },
-        {
-          id: `ev-${Date.now()}-2-${Math.random()}`,
-          ruleId: activeRule.id,
-          label: activeRule.label,
-          mode: 'transfer',
-          points: p2,
-          fromPlayerId: p2Id,
-          toPlayerId: p3Id,
-        },
-      );
-    }
-
-    setPendingEvents((prev) => [...prev, ...newEvents]);
-    cancelPenaltyMode();
   };
 
   const handleTapPlayer = (playerId: string) => {
@@ -491,32 +421,17 @@ export function GameBoardScreen() {
     if (activeRule.mode === 'solo') {
       return `⚡ ${activeRule.label}: Chạm người áp dụng`;
     }
-    if (!isChainChop) {
-      return penaltyPicks.length === 0
-        ? `⚡ ${activeRule.label}: Chạm người BỊ chặt`
-        : `👉 Chạm người ĐƯỢC hưởng`;
-    }
-    if (penaltyPicks.length === 0) return `⚡ Chặt chồng: Chạm Ng1 (bị chặt đầu)`;
-    if (penaltyPicks.length === 1) return `👉 Chạm Ng2 (chặt giữa)`;
-    if (penaltyPicks.length === 2) return `👉 Chạm Ng3 (chặt cuối / hưởng)`;
-    return `Chọn cách chia điểm cho 3 người bên dưới:`;
+    return penaltyPicks.length === 0
+      ? `⚡ ${activeRule.label}: Chạm người BỊ chặt`
+      : `👉 Chạm người ĐƯỢC hưởng`;
   };
 
   const getCardSubLabel = (playerId: string): string => {
     if (activeRule) {
       const pickIdx = penaltyPicks.indexOf(playerId);
       if (activeRule.mode === 'transfer') {
-        if (!isChainChop) {
-          if (pickIdx === 0) return 'Bị chặt';
-          return penaltyPicks.length === 0 ? 'Bị chặt?' : 'Hưởng?';
-        }
-        if (pickIdx === 0) return 'Ng1 (Đầu)';
-        if (pickIdx === 1) return 'Ng2 (Giữa)';
-        if (pickIdx === 2) return 'Ng3 (Cuối)';
-        if (penaltyPicks.length === 0) return 'Ng1?';
-        if (penaltyPicks.length === 1) return 'Ng2?';
-        if (penaltyPicks.length === 2) return 'Ng3?';
-        return 'Đã chọn';
+        if (pickIdx === 0) return 'Bị chặt';
+        return penaltyPicks.length === 0 ? 'Bị chặt?' : 'Hưởng?';
       }
       return 'Chạm chọn';
     }
@@ -532,21 +447,6 @@ export function GameBoardScreen() {
     return isRottenLocked(playerId) ? `${baseLabel} 🔒` : baseLabel;
   };
 
-  const chainReady =
-    activeRule?.mode === 'transfer' && isChainChop && penaltyPicks.length === 3;
-  const chainName1 =
-    players.find((p) => p.id === penaltyPicks[0])?.displayName ?? 'Ng1';
-  const chainName2 =
-    players.find((p) => p.id === penaltyPicks[1])?.displayName ?? 'Ng2';
-  const chainName3 =
-    players.find((p) => p.id === penaltyPicks[2])?.displayName ?? 'Ng3';
-  const chainP1 = Math.abs(
-    parseInt(chainPts1, 10) || Math.abs(activeRule?.points ?? 2),
-  );
-  const chainP2 = Math.abs(
-    parseInt(chainPts2, 10) || Math.abs(activeRule?.points ?? 2),
-  );
-  const chainTotal = chainP1 + chainP2;
   const isNonNegativeLastMode =
     preventNegativeScore || (rankPoints[playerCount] ?? 0) >= 0;
 
@@ -584,14 +484,23 @@ export function GameBoardScreen() {
   const lastRoundNumber =
     rounds[rounds.length - 1]?.roundNumber ?? rounds.length;
 
-  const activeConfirmModal = confirmFinishGame
+  const activeConfirmModal: {
+    title: string;
+    desc: string;
+    cancelText: string;
+    confirmText: string;
+    confirmVariant: ConfirmVariant;
+    primaryActionLabel?: string;
+    onPrimaryAction?: () => void;
+    onCancel: () => void;
+    onConfirm: () => void;
+  } | null = confirmFinishGame
     ? {
       title: 'Hoàn tất bàn chơi?',
       desc: `Bạn có chắc muốn kết thúc bàn chơi sau ${rounds.length} ván và tổng kết người thắng?`,
       cancelText: 'Ở lại',
       confirmText: 'Hoàn tất',
-      confirmBtnStyle: styles.confirmFinishBtn,
-      confirmTextStyle: styles.confirmFinishText,
+      confirmVariant: 'primary',
       onCancel: () => setConfirmFinishGame(false),
       onConfirm: () => {
         setConfirmFinishGame(false);
@@ -604,8 +513,7 @@ export function GameBoardScreen() {
         desc: `Bạn có chắc muốn hoàn tác và xóa Ván ${lastRoundNumber} khỏi bảng điểm?`,
         cancelText: 'Hủy',
         confirmText: 'Hoàn tác',
-        confirmBtnStyle: styles.confirmResetBtn,
-        confirmTextStyle: styles.confirmResetText,
+        confirmVariant: 'danger',
         onCancel: () => setConfirmUndoRound(false),
         onConfirm: () => {
           setConfirmUndoRound(false);
@@ -618,12 +526,16 @@ export function GameBoardScreen() {
       }
         : confirmLeaveToSetup
           ? {
-            title: 'Quay lại thiết lập?',
-            desc: 'Trận hiện tại đang diễn ra. Nếu quay lại thiết lập, toàn bộ điểm số của trận này sẽ bị mất.',
+            title: 'Thoát bàn chơi?',
+            desc: 'Bạn có thể lưu lại bàn chơi dở dang để đánh tiếp sau trong mục Chơi tiếp ở Trang chủ.',
+            primaryActionLabel: 'Lưu & Thoát',
+            onPrimaryAction: async () => {
+              setConfirmLeaveToSetup(false);
+              await saveAndExitGame();
+            },
             cancelText: 'Ở lại',
-            confirmText: 'Quay lại',
-            confirmBtnStyle: styles.confirmResetBtn,
-            confirmTextStyle: styles.confirmResetText,
+            confirmText: 'Thoát không lưu',
+            confirmVariant: 'danger',
             onCancel: () => setConfirmLeaveToSetup(false),
             onConfirm: () => {
               setConfirmLeaveToSetup(false);
@@ -700,108 +612,19 @@ export function GameBoardScreen() {
 
   const renderActivePenaltyBox = () =>
     activeRule ? (
-      <>
-        <View style={styles.penaltyBannerTop}>
-          <Text style={styles.penaltyBannerText}>
-            {getPenaltyInstruction()}
-          </Text>
-          <View style={styles.penaltyBannerBtns}>
-            {activeRule.mode === 'transfer' && playerCount >= 3 && (
-              <TouchableOpacity
-                style={[
-                  styles.chainSmallBtn,
-                  isChainChop && styles.chainSmallBtnActive,
-                ]}
-                onPress={() => {
-                  setIsChainChop((v) => !v);
-                  setPenaltyPicks([]);
-                }}
-              >
-                <Text
-                  style={[
-                    styles.chainSmallText,
-                    isChainChop && { color: THEME.surface },
-                  ]}
-                >
-                  + Chặt chồng
-                </Text>
-              </TouchableOpacity>
-            )}
-            <TouchableOpacity
-              style={styles.cancelPenaltyBtn}
-              onPress={cancelPenaltyMode}
-            >
-              <Text style={styles.cancelPenaltyText}>Hủy</Text>
-            </TouchableOpacity>
-          </View>
+      <View style={styles.penaltyBannerTop}>
+        <Text style={styles.penaltyBannerText}>
+          {getPenaltyInstruction()}
+        </Text>
+        <View style={styles.penaltyBannerBtns}>
+          <TouchableOpacity
+            style={styles.cancelPenaltyBtn}
+            onPress={cancelPenaltyMode}
+          >
+            <Text style={styles.cancelPenaltyText}>Hủy</Text>
+          </TouchableOpacity>
         </View>
-
-        {chainReady && (
-          <View style={styles.chainConfigBox}>
-            <View style={styles.chainPtsRow}>
-              <View style={styles.chainPtsBox}>
-                <Text style={styles.chainPtsLabel} numberOfLines={1}>
-                  {chainName1} bị phạt
-                </Text>
-                <TextInput
-                  style={styles.chainPtsInput}
-                  selectTextOnFocus
-                  keyboardType="number-pad"
-                  value={chainPts1}
-                  onChangeText={setChainPts1}
-                />
-              </View>
-              <View style={styles.chainPtsBox}>
-                <Text style={styles.chainPtsLabel} numberOfLines={1}>
-                  {chainName2} bị phạt
-                </Text>
-                <TextInput
-                  style={styles.chainPtsInput}
-                  selectTextOnFocus
-                  keyboardType="number-pad"
-                  value={chainPts2}
-                  onChangeText={setChainPts2}
-                />
-              </View>
-            </View>
-            <View style={styles.chainSplitRow}>
-              <TouchableOpacity
-                style={styles.chainSplitBtn}
-                onPress={() => handleApplyChainChop('stack_from')}
-              >
-                <Text style={styles.chainSplitText}>
-                  Dồn {chainName1} (-{chainTotal})
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.chainSplitBtn}
-                onPress={() => handleApplyChainChop('stack_to')}
-              >
-                <Text style={styles.chainSplitText}>
-                  Dồn {chainName2} (-{chainTotal})
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[
-                  styles.chainSplitBtn,
-                  { backgroundColor: THEME.sage },
-                ]}
-                onPress={() => handleApplyChainChop('split')}
-              >
-                <Text
-                  style={[
-                    styles.chainSplitText,
-                    { color: THEME.surface },
-                  ]}
-                >
-                  Chia ({chainName1}-{chainP1}, {chainName2}-{chainP2}) →{' '}
-                  {chainName3}+{chainTotal}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        )}
-      </>
+      </View>
     ) : null;
 
   return (
@@ -881,22 +704,31 @@ export function GameBoardScreen() {
           <View style={styles.roundCol}>
             <Text style={styles.headerRoundText}>Ván</Text>
           </View>
-          {players.map((p, idx) => (
-            <View
-              key={p.id}
-              style={[
-                styles.playerCol,
-                styles.headerPlayerPill,
-                { backgroundColor: THEME.pastels[idx % THEME.pastels.length] },
-              ]}
-            >
-              <Text style={styles.headerName} numberOfLines={1}>
-                {winnerId === p.id && isFinished
-                  ? `🏆 ${p.displayName}`
-                  : p.displayName}
-              </Text>
-            </View>
-          ))}
+          {players.map((p, idx) => {
+            const isWinnerCol = isFinished && winnerId === p.id;
+            return (
+              <View
+                key={p.id}
+                style={[
+                  styles.playerCol,
+                  isWinnerCol && styles.winnerCol,
+                  styles.headerPlayerPill,
+                  { backgroundColor: THEME.pastels[idx % THEME.pastels.length] },
+                  isWinnerCol && styles.winnerHeaderPill,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.headerName,
+                    isWinnerCol && styles.winnerHeaderName,
+                  ]}
+                  numberOfLines={isWinnerCol ? 2 : 1}
+                >
+                  {isWinnerCol ? `🏆 ${p.displayName}` : p.displayName}
+                </Text>
+              </View>
+            );
+          })}
         </View>
 
         <FlatList
@@ -952,53 +784,22 @@ export function GameBoardScreen() {
                       (!isNonNegativeLastMode && cum === 0));
 
                   return (
-                    <View
+                    <ScoreCell
                       key={p.id}
-                      style={[
-                        styles.playerCol,
-                        styles.cell,
-                        isFirst && styles.cellFirst,
-                        isLast && styles.cellLast,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.cellTotal,
-                          {
-                            color: isMinimalLastBlank
-                              ? THEME.ink
-                              : cum > 0
-                                ? THEME.winText
-                                : cum < 0
-                                  ? THEME.loseText
-                                  : THEME.ink,
-                          },
-                        ]}
-                      >
-                        {isMinimalLastDeducted ? (
-                          <Text style={styles.cellDeductedUnderline}>
-                            {cum}
-                          </Text>
-                        ) : isMinimalLastBlank ? (
-                          '___'
-                        ) : (
-                          cum
-                        )}
-                        {!showDelta && hasBonus ? ' ⚡' : ''}
-                      </Text>
-                      {showDelta && (
-                        <Text
-                          style={[
-                            styles.cellDelta,
-                            delta > 0 && { color: THEME.winText },
-                            delta < 0 && { color: THEME.loseText },
-                          ]}
-                        >
-                          {deltaStr}
-                          {hasBonus ? ' ⚡' : ''}
-                        </Text>
-                      )}
-                    </View>
+                      cum={cum}
+                      delta={delta}
+                      rawDelta={rawTotalDelta}
+                      deltaStr={deltaStr}
+                      showDelta={showDelta}
+                      hasBonus={hasBonus}
+                      isFirst={isFirst}
+                      isLast={isLast}
+                      isWinner={isFinished && winnerId === p.id}
+                      isWinnerFirstRow={index === 0}
+                      isWinnerLastRow={index === tableRows.length - 1}
+                      isMinimalLastDeducted={isMinimalLastDeducted}
+                      isMinimalLastBlank={isMinimalLastBlank}
+                    />
                   );
                 })}
               </TouchableOpacity>
@@ -1023,7 +824,13 @@ export function GameBoardScreen() {
               <Text style={styles.tableTotalLabel}>Tổng</Text>
             </View>
             {players.map((p) => (
-              <View key={p.id} style={styles.playerCol}>
+              <View
+                key={p.id}
+                style={[
+                  styles.playerCol,
+                  isFinished && winnerId === p.id && styles.winnerCol,
+                ]}
+              >
                 <Text
                   style={[
                     styles.tableTotalVal,
@@ -1267,32 +1074,18 @@ export function GameBoardScreen() {
       </View>
 
       {/* Confirm Modal Overlay (Finish Game / New Game) */}
-      {activeConfirmModal && (
-        <View style={styles.confirmOverlay}>
-          <View style={styles.confirmCard}>
-            <Text style={styles.confirmTitle}>{activeConfirmModal.title}</Text>
-            <Text style={styles.confirmDesc}>{activeConfirmModal.desc}</Text>
-            <View style={styles.confirmRow}>
-              <TouchableOpacity
-                style={styles.confirmStayBtn}
-                onPress={activeConfirmModal.onCancel}
-              >
-                <Text style={styles.confirmStayText}>
-                  {activeConfirmModal.cancelText}
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={activeConfirmModal.confirmBtnStyle}
-                onPress={activeConfirmModal.onConfirm}
-              >
-                <Text style={activeConfirmModal.confirmTextStyle}>
-                  {activeConfirmModal.confirmText}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      )}
+      <ConfirmModal
+        visible={activeConfirmModal !== null}
+        title={activeConfirmModal?.title ?? ''}
+        description={activeConfirmModal?.desc ?? ''}
+        primaryActionLabel={activeConfirmModal?.primaryActionLabel}
+        onPrimaryAction={activeConfirmModal?.onPrimaryAction}
+        cancelLabel={activeConfirmModal?.cancelText}
+        confirmLabel={activeConfirmModal?.confirmText ?? ''}
+        confirmVariant={activeConfirmModal?.confirmVariant}
+        onCancel={() => activeConfirmModal?.onCancel()}
+        onConfirm={() => activeConfirmModal?.onConfirm()}
+      />
     </View>
   );
 }
@@ -1487,6 +1280,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 2,
   },
+  winnerCol: {
+    flex: 1.35,
+  },
+  winnerHeaderPill: {
+    backgroundColor: THEME.cream,
+    borderColor: THEME.amber,
+    borderWidth: 2.5,
+  },
+  winnerHeaderName: {
+    fontWeight: '900',
+    textAlign: 'center',
+  },
   headerPlayerPill: {
     paddingVertical: 6,
     borderRadius: 10,
@@ -1555,8 +1360,15 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '900',
   },
-  cellDeductedUnderline: {
-    textDecorationLine: 'underline',
+  cellDeductedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cellDeductedUnderlineBox: {
+    borderBottomWidth: 3,
+    paddingHorizontal: 2,
+    alignItems: 'center',
   },
   cellDelta: {
     fontSize: 11,
@@ -1986,22 +1798,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 6,
   },
-  chainSmallBtn: {
-    backgroundColor: THEME.surface,
-    borderWidth: 1,
-    borderColor: THEME.ink,
-    borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  chainSmallBtnActive: {
-    backgroundColor: THEME.slateBlue,
-  },
-  chainSmallText: {
-    color: THEME.ink,
-    fontSize: 11,
-    fontWeight: '800',
-  },
   cancelPenaltyBtn: {
     backgroundColor: THEME.loseBg,
     borderWidth: 1,
@@ -2012,62 +1808,6 @@ const styles = StyleSheet.create({
   },
   cancelPenaltyText: {
     color: THEME.loseText,
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  chainConfigBox: {
-    marginTop: 8,
-    gap: 6,
-  },
-  chainPtsRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  chainPtsBox: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: THEME.surface,
-    borderWidth: 1,
-    borderColor: THEME.ink,
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  chainPtsLabel: {
-    color: THEME.muted,
-    fontSize: 11,
-    fontWeight: '700',
-    flex: 1,
-  },
-  chainPtsInput: {
-    color: THEME.ink,
-    fontSize: 14,
-    fontWeight: '900',
-    width: 36,
-    textAlign: 'center',
-    backgroundColor: THEME.bg,
-    borderRadius: 6,
-    paddingVertical: 2,
-    borderWidth: 1,
-    borderColor: THEME.ink,
-  },
-  chainSplitRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  chainSplitBtn: {
-    backgroundColor: THEME.surface,
-    borderWidth: 1.5,
-    borderColor: THEME.ink,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  chainSplitText: {
-    color: THEME.ink,
     fontSize: 11,
     fontWeight: '800',
   },

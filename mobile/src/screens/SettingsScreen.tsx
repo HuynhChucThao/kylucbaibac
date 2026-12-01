@@ -16,6 +16,7 @@ import {
   PenaltyMode,
   PenaltyRule,
 } from '../types/game';
+import { ConfirmModal, ScreenHeader } from '../components';
 import { useGameStore } from '../store/useGameStore';
 import { BRUTAL_BORDER, BRUTAL_BUTTON, THEME } from '../theme/neoBrutal';
 
@@ -132,17 +133,12 @@ export function SettingsScreen() {
         contentContainerStyle={styles.container}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.topNav}>
-          <TouchableOpacity style={styles.backBtn} onPress={handleBackPress}>
-            <Text style={styles.backBtnText}>← Quay lại</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.resetBtn}
-            onPress={handleResetDefaults}
-          >
-            <Text style={styles.resetText}>Khôi phục mặc định</Text>
-          </TouchableOpacity>
-        </View>
+        <ScreenHeader
+          backLabel="Quay lại"
+          onBack={handleBackPress}
+          rightLabel="Khôi phục mặc định"
+          onRightPress={handleResetDefaults}
+        />
 
         <Text style={styles.title}>Cài Đặt Luật Phạt / Thưởng.</Text>
         <Text style={styles.subtitle}>
@@ -319,43 +315,25 @@ export function SettingsScreen() {
         </TouchableOpacity>
       </ScrollView>
 
-      {showExitConfirm && (
-        <View style={styles.confirmOverlay}>
-          <View style={styles.confirmCard}>
-            <Text style={styles.confirmTitle}>Chưa lưu thay đổi</Text>
-            <Text style={styles.confirmDesc}>
-              Bạn đã chỉnh sửa luật phạt/thưởng nhưng chưa lưu. Bạn muốn làm gì?
-            </Text>
-            <TouchableOpacity
-              style={styles.confirmSaveBtn}
-              onPress={async () => {
-                await handleSave();
-                setShowExitConfirm(false);
-                closeSettings();
-              }}
-            >
-              <Text style={styles.confirmSaveText}>Lưu & Quay lại</Text>
-            </TouchableOpacity>
-            <View style={styles.confirmRow}>
-              <TouchableOpacity
-                style={styles.confirmDiscardBtn}
-                onPress={() => {
-                  setShowExitConfirm(false);
-                  closeSettings();
-                }}
-              >
-                <Text style={styles.confirmDiscardText}>Bỏ thay đổi</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.confirmStayBtn}
-                onPress={() => setShowExitConfirm(false)}
-              >
-                <Text style={styles.confirmStayText}>Ở lại</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      )}
+      <ConfirmModal
+        visible={showExitConfirm}
+        title="Chưa lưu thay đổi"
+        description="Bạn đã chỉnh sửa luật phạt/thưởng nhưng chưa lưu. Bạn muốn làm gì?"
+        primaryActionLabel="Lưu & Quay lại"
+        onPrimaryAction={async () => {
+          await handleSave();
+          setShowExitConfirm(false);
+          closeSettings();
+        }}
+        cancelLabel="Ở lại"
+        confirmLabel="Bỏ thay đổi"
+        confirmVariant="danger"
+        onCancel={() => setShowExitConfirm(false)}
+        onConfirm={() => {
+          setShowExitConfirm(false);
+          closeSettings();
+        }}
+      />
     </KeyboardAvoidingView>
   );
 }

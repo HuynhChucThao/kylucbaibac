@@ -8,6 +8,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { ConfirmModal } from '../components';
 import { useGameStore } from '../store/useGameStore';
 import { BRUTAL_BORDER, BRUTAL_BUTTON, THEME } from '../theme/neoBrutal';
 
@@ -27,17 +28,24 @@ export function FinishSummaryScreen() {
   const isLandscape = winWidth > winHeight && winWidth >= 560;
 
   const {
+    sessionId,
     players,
     rounds,
     playerCount,
     winnerId,
+    viewingHistory,
+    gameHistory,
     openBoardReview,
     resetGame,
-    continuePlaying,
+    saveCurrentGameToHistory,
+    exitHistoryGameView,
     undoLastRound,
   } = useGameStore();
 
   const [confirmUndoRound, setConfirmUndoRound] = useState<boolean>(false);
+  const isSavedToHistory = Boolean(
+    sessionId && gameHistory.some((g) => g.id === sessionId),
+  );
 
   const summary = useMemo(() => {
     const sorted = [...players].sort((a, b) => {
@@ -136,7 +144,7 @@ export function FinishSummaryScreen() {
     if (mostPenalty.maxVal > 0) {
       awards.push({
         id: 'most-penalty',
-        icon: '⚡',
+        icon: '💥',
         shortLabel: 'PHẠT',
         title: 'Bị phạt nhiều nhất',
         winnersText: mostPenalty.leaders.join(', '),
@@ -289,7 +297,7 @@ export function FinishSummaryScreen() {
                   </View>
                   <View style={styles.awardBody}>
                     <Text style={styles.awardTitle}>{award.title}</Text>
-                    <Text style={styles.awardWinners} numberOfLines={1}>
+                    <Text style={styles.awardWinners}>
                       {award.winnersText}
                     </Text>
                   </View>
@@ -307,53 +315,52 @@ export function FinishSummaryScreen() {
 
       {/* Bottom Action Bar */}
       <View style={styles.bottomActions}>
-        <TouchableOpacity style={styles.newGameBtn} onPress={resetGame}>
-          <Text style={styles.newGameText}>Ván mới</Text>
-        </TouchableOpacity>
-        {/* <TouchableOpacity style={styles.continueBtn} onPress={continuePlaying}>
-          <Text style={styles.continueText}>Chơi tiếp →</Text>
-        </TouchableOpacity> */}
-        {/* <TouchableOpacity
-          style={[
-            styles.undoBtn,
-            rounds.length === 0 && styles.btnDisabled,
-          ]}
-          disabled={rounds.length === 0}
-          onPress={() => setConfirmUndoRound(true)}
-        >
-          <Text style={styles.undoText}>Hoàn tác</Text>
-        </TouchableOpacity> */}
+        {viewingHistory ? (
+          <TouchableOpacity
+            style={[
+              styles.newGameBtn,
+              { flexDirection: 'row', justifyContent: 'center', gap: 6 },
+            ]}
+            onPress={exitHistoryGameView}
+          >
+            <Ionicons name="arrow-back" size={16} color={THEME.ink} />
+            <Text style={styles.newGameText}>Quay lại Lịch sử</Text>
+          </TouchableOpacity>
+        ) : (
+          <>
+            <TouchableOpacity style={styles.newGameBtn} onPress={resetGame}>
+              <Text style={styles.newGameText}>Ván mới</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.continueBtn,
+                isSavedToHistory && { opacity: 0.7 },
+              ]}
+              disabled={isSavedToHistory}
+              onPress={saveCurrentGameToHistory}
+            >
+              <Text style={styles.continueText}>
+                {isSavedToHistory ? '✓ Đã lưu Lịch sử' : 'Lưu vào Lịch sử'}
+              </Text>
+            </TouchableOpacity>
+          </>
+        )}
       </View>
 
       {/* Confirm Undo Modal */}
-      {confirmUndoRound && (
-        <View style={styles.confirmOverlay}>
-          <View style={styles.confirmCard}>
-            <Text style={styles.confirmTitle}>Hoàn tác ván gần nhất?</Text>
-            <Text style={styles.confirmDesc}>
-              Bạn có chắc muốn hoàn tác và xóa Ván {lastRoundNumber} khỏi bảng
-              điểm?
-            </Text>
-            <View style={styles.confirmRow}>
-              <TouchableOpacity
-                style={styles.confirmStayBtn}
-                onPress={() => setConfirmUndoRound(false)}
-              >
-                <Text style={styles.confirmStayText}>Hủy</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.confirmResetBtn}
-                onPress={() => {
-                  setConfirmUndoRound(false);
-                  undoLastRound();
-                }}
-              >
-                <Text style={styles.confirmResetText}>Hoàn tác</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      )}
+      <ConfirmModal
+        visible={confirmUndoRound}
+        title="Hoàn tác ván gần nhất?"
+        description={`Bạn có chắc muốn hoàn tác và xóa Ván ${lastRoundNumber} khỏi bảng điểm?`}
+        cancelLabel="Hủy"
+        confirmLabel="Hoàn tác"
+        confirmVariant="danger"
+        onCancel={() => setConfirmUndoRound(false)}
+        onConfirm={() => {
+          setConfirmUndoRound(false);
+          undoLastRound();
+        }}
+      />
     </View>
   );
 }

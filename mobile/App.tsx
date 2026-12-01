@@ -7,6 +7,7 @@ import { SetupScreen } from './src/screens/SetupScreen';
 import { GameBoardScreen } from './src/screens/GameBoardScreen';
 import { FinishSummaryScreen } from './src/screens/FinishSummaryScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
+import { HistoryScreen } from './src/screens/HistoryScreen';
 import { THEME } from './src/theme/neoBrutal';
 
 export default function App() {
@@ -17,6 +18,7 @@ export default function App() {
     sessionId,
     selectedGame,
     showSettings,
+    showHistory,
     isFinished,
     reviewingBoard,
     loadSavedSetup,
@@ -28,6 +30,8 @@ export default function App() {
 
   const content = showSettings ? (
     <SettingsScreen />
+  ) : showHistory ? (
+    <HistoryScreen />
   ) : sessionId ? (
     isFinished && !reviewingBoard ? (
       <FinishSummaryScreen />

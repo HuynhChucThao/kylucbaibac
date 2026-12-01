@@ -34,6 +34,28 @@ export interface SavedSetupPreferences {
   showRoundDelta?: boolean;
 }
 
+export interface SavedTableSetup extends SavedSetupPreferences {
+  id: string;
+  name: string;
+  updatedAt: string;
+}
+
+export interface SavedGameSession {
+  id: string;
+  name: string;
+  playerCount: PlayerCount;
+  rankPoints: RankPointsConfig;
+  penaltyRules: PenaltyRule[];
+  targetScore: number | null;
+  preventNegativeScore: boolean;
+  showRoundDelta: boolean;
+  players: Player[];
+  rounds: Round[];
+  isFinished: boolean;
+  winnerId: string | null;
+  savedAt: string;
+}
+
 export interface RoundEvent {
   id: string;
   ruleId: string;

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -11,6 +11,11 @@ import {
   View,
 } from 'react-native';
 import {
+  ConfirmModal,
+  SavedSetupCard,
+  ScreenHeader,
+} from '../components';
+import {
   DEFAULT_PENALTY_RULES,
   DEFAULT_RANK_POINTS,
   PenaltyMode,
@@ -18,6 +23,7 @@ import {
   PlayerCount,
   RANK_LABELS,
   RankPointsConfig,
+  SavedTableSetup,
   TargetOption,
 } from '../types/game';
 import { useGameStore } from '../store/useGameStore';
@@ -30,36 +36,80 @@ const TARGET_LABELS: Record<TargetOption, string> = {
   custom: 'Tùy chỉnh',
 };
 
-export function SetupScreen() {
-  const { savedSetup, startGame, saveSetupPreferences, goHome, openSettings } =
-    useGameStore();
+function resolveTargetScoreValue(
+  targetOption: TargetOption,
+  customTarget: string,
+): number | null {
+  if (targetOption === 'unlimited') return null;
+  if (targetOption === 'custom') {
+    const parsed = parseInt(customTarget, 10);
+    return Number.isNaN(parsed) || parsed <= 0 ? 10 : parsed;
+  }
+  return parseInt(targetOption, 10);
+}
 
-  const [playerCount, setPlayerCount] = useState<PlayerCount>(
-    savedSetup?.playerCount ?? 4,
+function formatRankSummary(
+  playerCount: PlayerCount,
+  rankPoints: RankPointsConfig,
+): string {
+  return Array.from({ length: playerCount })
+    .map((_, idx) => {
+      const rank = idx + 1;
+      const lbl = rank === playerCount ? 'Bét' : RANK_LABELS[rank];
+      return `${lbl} ${rankPoints[rank] ?? 0}`;
+    })
+    .join(' / ');
+}
+
+function formatTargetSummary(
+  targetOption: TargetOption,
+  customTarget: string,
+): string {
+  return targetOption === 'custom'
+    ? `${customTarget || '10'} điểm`
+    : TARGET_LABELS[targetOption];
+}
+
+export function SetupScreen() {
+  const {
+    savedSetup,
+    savedSetups,
+    startGame,
+    saveTableSetup,
+    deleteTableSetup,
+    goHome,
+  } = useGameStore();
+
+  const [viewMode, setViewMode] = useState<'list' | 'form'>('list');
+  const [selectedSetupId, setSelectedSetupId] = useState<string | null>(
+    savedSetups[0]?.id ?? null,
   );
-  const [names, setNames] = useState<string[]>(
-    savedSetup?.playerNames ?? ['Người 1', 'Người 2', 'Người 3', 'Người 4'],
+  const [editingSetupId, setEditingSetupId] = useState<string | null>(null);
+  const [deletingSetup, setDeletingSetup] = useState<SavedTableSetup | null>(
+    null,
   );
-  const [rankPoints, setRankPoints] = useState<RankPointsConfig>(
-    savedSetup?.rankPoints ?? DEFAULT_RANK_POINTS[4],
-  );
-  const [targetOption, setTargetOption] = useState<TargetOption>(
-    savedSetup?.targetOption ?? 'unlimited',
-  );
-  const [customTarget, setCustomTarget] = useState<string>(
-    savedSetup?.customTarget ?? '15',
-  );
+
+  const [setupName, setSetupName] = useState<string>('');
+  const [playerCount, setPlayerCount] = useState<PlayerCount>(4);
+  const [names, setNames] = useState<string[]>([
+    'Người 1',
+    'Người 2',
+    'Người 3',
+    'Người 4',
+  ]);
+  const [rankPoints, setRankPoints] = useState<RankPointsConfig>({
+    ...DEFAULT_RANK_POINTS[4],
+  });
+  const [targetOption, setTargetOption] = useState<TargetOption>('unlimited');
+  const [customTarget, setCustomTarget] = useState<string>('15');
   const [penaltyRules, setPenaltyRules] = useState<PenaltyRule[]>(
     savedSetup?.penaltyRules?.length
-      ? savedSetup.penaltyRules
+      ? savedSetup.penaltyRules.map((r) => ({ ...r }))
       : DEFAULT_PENALTY_RULES.map((r) => ({ ...r })),
   );
-  const [preventNegativeScore, setPreventNegativeScore] = useState<boolean>(
-    savedSetup?.preventNegativeScore ?? false,
-  );
-  const [showRoundDelta, setShowRoundDelta] = useState<boolean>(
-    savedSetup?.showRoundDelta ?? false,
-  );
+  const [preventNegativeScore, setPreventNegativeScore] =
+    useState<boolean>(false);
+  const [showRoundDelta, setShowRoundDelta] = useState<boolean>(false);
 
   // Dropdown states for compact UI
   const [openRankDropdown, setOpenRankDropdown] = useState<boolean>(false);
@@ -69,19 +119,74 @@ export function SetupScreen() {
 
   const [savedFeedback, setSavedFeedback] = useState<boolean>(false);
 
-  useEffect(() => {
-    if (!savedSetup) return;
-    setPlayerCount(savedSetup.playerCount);
-    setNames(savedSetup.playerNames);
-    setRankPoints(savedSetup.rankPoints);
-    setTargetOption(savedSetup.targetOption);
-    setCustomTarget(savedSetup.customTarget);
-    setPreventNegativeScore(savedSetup.preventNegativeScore ?? false);
-    setShowRoundDelta(savedSetup.showRoundDelta ?? false);
-    if (savedSetup.penaltyRules?.length) {
-      setPenaltyRules(savedSetup.penaltyRules);
+  const openNewSetupForm = () => {
+    setEditingSetupId(null);
+    setSetupName('');
+    setPlayerCount(4);
+    setNames(['Người 1', 'Người 2', 'Người 3', 'Người 4']);
+    setRankPoints({ ...DEFAULT_RANK_POINTS[4] });
+    setTargetOption('unlimited');
+    setCustomTarget('15');
+    setPenaltyRules(
+      savedSetup?.penaltyRules?.length
+        ? savedSetup.penaltyRules.map((r) => ({ ...r }))
+        : DEFAULT_PENALTY_RULES.map((r) => ({ ...r })),
+    );
+    setPreventNegativeScore(false);
+    setShowRoundDelta(false);
+    setOpenRankDropdown(false);
+    setOpenTargetDropdown(false);
+    setOpenPenaltyDropdown(false);
+    setSavedFeedback(false);
+    setViewMode('form');
+  };
+
+  const openEditSetupForm = (setup: SavedTableSetup) => {
+    setEditingSetupId(setup.id);
+    setSetupName(setup.name);
+    setPlayerCount(setup.playerCount);
+    setNames([...setup.playerNames]);
+    setRankPoints({ ...setup.rankPoints });
+    setTargetOption(setup.targetOption);
+    setCustomTarget(setup.customTarget);
+    setPenaltyRules(
+      setup.penaltyRules?.length
+        ? setup.penaltyRules.map((r) => ({ ...r }))
+        : DEFAULT_PENALTY_RULES.map((r) => ({ ...r })),
+    );
+    setPreventNegativeScore(setup.preventNegativeScore ?? false);
+    setShowRoundDelta(setup.showRoundDelta ?? false);
+    setOpenRankDropdown(false);
+    setOpenTargetDropdown(false);
+    setOpenPenaltyDropdown(false);
+    setSavedFeedback(false);
+    setViewMode('form');
+  };
+
+  const handleQuickPlay = (setup: SavedTableSetup) => {
+    const rules = setup.penaltyRules?.length
+      ? setup.penaltyRules
+      : DEFAULT_PENALTY_RULES.map((r) => ({ ...r }));
+    startGame(
+      setup.playerCount,
+      setup.playerNames.slice(0, setup.playerCount),
+      setup.rankPoints,
+      resolveTargetScoreValue(setup.targetOption, setup.customTarget),
+      rules,
+      setup.preventNegativeScore ?? false,
+      setup.showRoundDelta ?? false,
+    );
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletingSetup) return;
+    const id = deletingSetup.id;
+    setDeletingSetup(null);
+    await deleteTableSetup(id);
+    if (selectedSetupId === id) {
+      setSelectedSetupId(null);
     }
-  }, [savedSetup]);
+  };
 
   const handleSelectCount = (count: PlayerCount) => {
     setPlayerCount(count);
@@ -119,17 +224,16 @@ export function SetupScreen() {
     toi_trang_all_lose: 'Tới trắng (Cả bàn thua hết)',
   };
 
-  const resolveTargetScore = (): number | null => {
-    if (targetOption === 'unlimited') return null;
-    if (targetOption === 'custom') {
-      const parsed = parseInt(customTarget, 10);
-      return Number.isNaN(parsed) || parsed <= 0 ? 10 : parsed;
-    }
-    return parseInt(targetOption, 10);
-  };
+  const resolveTargetScore = (): number | null =>
+    resolveTargetScoreValue(targetOption, customTarget);
 
-  const handleSaveDefaults = async () => {
-    await saveSetupPreferences({
+  const handleSaveSetup = async () => {
+    const resolvedName =
+      setupName.trim() ||
+      `Bàn ${playerCount} người • ${formatTargetSummary(targetOption, customTarget)}`;
+    const saved = await saveTableSetup({
+      id: editingSetupId ?? undefined,
+      name: resolvedName,
       playerCount,
       playerNames: names,
       rankPoints,
@@ -139,6 +243,9 @@ export function SetupScreen() {
       preventNegativeScore,
       showRoundDelta,
     });
+    setEditingSetupId(saved.id);
+    setSetupName(saved.name);
+    setSelectedSetupId(saved.id);
     setSavedFeedback(true);
     setTimeout(() => setSavedFeedback(false), 2000);
   };
@@ -161,13 +268,7 @@ export function SetupScreen() {
     4: THEME.slateBlue,
   };
 
-  const rankSummary = Array.from({ length: playerCount })
-    .map((_, idx) => {
-      const rank = idx + 1;
-      const lbl = rank === playerCount ? 'Bét' : RANK_LABELS[rank];
-      return `${lbl} ${rankPoints[rank] ?? 0}`;
-    })
-    .join(' / ');
+  const rankSummary = formatRankSummary(playerCount, rankPoints);
 
   const targetSummary =
     targetOption === 'custom'
@@ -175,6 +276,77 @@ export function SetupScreen() {
       : TARGET_LABELS[targetOption];
 
   const enabledCount = penaltyRules.filter((r) => r.enabled).length;
+
+  if (viewMode === 'list') {
+    return (
+      <View style={styles.keyboardWrap}>
+        <ScrollView contentContainerStyle={styles.container}>
+          <ScreenHeader backLabel="Trang chủ" onBack={goHome} />
+
+          <Text style={styles.title}>Thiết Lập Bàn Chơi.</Text>
+          <Text style={styles.listSubtitle}>
+            Chạm vào thẻ thiết lập cũ để chơi nhanh, chỉnh sửa hoặc xóa, hoặc tạo
+            thiết lập mới.
+          </Text>
+
+          <TouchableOpacity
+            style={styles.addSetupBtn}
+            onPress={openNewSetupForm}
+          >
+            <Text style={styles.addSetupBtnText}>
+              + Thêm thiết lập bàn chơi mới
+            </Text>
+          </TouchableOpacity>
+
+          {savedSetups.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyIcon}>♠ ♥ ♦ ♣</Text>
+              <Text style={styles.emptyTitle}>
+                Chưa có thiết lập bàn chơi nào
+              </Text>
+              <Text style={styles.emptyDesc}>
+                Nhấn nút phía trên để tạo và lưu thiết lập bàn chơi đầu tiên của
+                bạn.
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.setupList}>
+              {savedSetups.map((setup, idx) => (
+                <SavedSetupCard
+                  key={setup.id}
+                  setup={setup}
+                  backgroundColor={THEME.pastels[idx % THEME.pastels.length]}
+                  selected={selectedSetupId === setup.id}
+                  rankSummary={formatRankSummary(
+                    setup.playerCount,
+                    setup.rankPoints,
+                  )}
+                  targetSummary={formatTargetSummary(
+                    setup.targetOption,
+                    setup.customTarget,
+                  )}
+                  onSelect={() => setSelectedSetupId(setup.id)}
+                  onQuickPlay={() => handleQuickPlay(setup)}
+                  onEdit={() => openEditSetupForm(setup)}
+                  onDelete={() => setDeletingSetup(setup)}
+                />
+              ))}
+            </View>
+          )}
+        </ScrollView>
+
+        <ConfirmModal
+          visible={deletingSetup !== null}
+          title="Xóa thiết lập?"
+          description={`Bạn có chắc muốn xóa thiết lập "${deletingSetup?.name ?? ''}" không?`}
+          confirmLabel="Xóa"
+          confirmVariant="danger"
+          onCancel={() => setDeletingSetup(null)}
+          onConfirm={handleConfirmDelete}
+        />
+      </View>
+    );
+  }
 
   return (
     <KeyboardAvoidingView
@@ -186,16 +358,23 @@ export function SetupScreen() {
         contentContainerStyle={styles.container}
         keyboardShouldPersistTaps="handled"
       >
-      <View style={styles.topNav}>
-        <TouchableOpacity style={styles.backBtn} onPress={goHome}>
-          <Text style={styles.backBtnText}>← Trang chủ</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.settingsNavBtn} onPress={openSettings}>
-          <Text style={styles.backBtnText}>⚙️ Cài đặt luật</Text>
-        </TouchableOpacity>
-      </View>
+      <ScreenHeader
+        backLabel="Danh sách"
+        onBack={() => setViewMode('list')}
+      />
 
-      <Text style={styles.title}>Thiết Lập Bàn Chơi.</Text>
+      <Text style={styles.title}>
+        {editingSetupId ? 'Chỉnh Sửa Thiết Lập.' : 'Thêm Thiết Lập Mới.'}
+      </Text>
+
+      <Text style={styles.sectionLabel}>Tên thiết lập (tùy chọn)</Text>
+      <TextInput
+        style={styles.input}
+        value={setupName}
+        onChangeText={setSetupName}
+        placeholder={`VD: Bàn ${playerCount} người tối thứ 7...`}
+        placeholderTextColor={THEME.subtle}
+      />
 
       <Text style={styles.sectionLabel}>1. Số người chơi</Text>
       <View style={styles.row}>
@@ -410,7 +589,7 @@ export function SetupScreen() {
         <View style={styles.ruleInfo}>
           <Text style={styles.ruleLabel}>Không để điểm âm</Text>
           <Text style={styles.ruleSub}>
-            Nếu điểm hiện tại không đủ trừ, giữ tối thiểu ở mức 0
+            Nếu điểm hiện tại không đủ trừ, giữ nguyên số điểm đang có
           </Text>
         </View>
       </View>
@@ -435,10 +614,14 @@ export function SetupScreen() {
       <View style={styles.footerActions}>
         <TouchableOpacity
           style={styles.saveDefaultBtn}
-          onPress={handleSaveDefaults}
+          onPress={handleSaveSetup}
         >
           <Text style={styles.saveDefaultText}>
-            {savedFeedback ? '✓ Đã lưu' : 'Lưu mặc định'}
+            {savedFeedback
+              ? '✓ Đã lưu'
+              : editingSetupId
+                ? 'Lưu thay đổi'
+                : 'Lưu thiết lập'}
           </Text>
         </TouchableOpacity>
 
@@ -812,5 +995,54 @@ const styles = StyleSheet.create({
     color: THEME.surface,
     fontSize: 15,
     fontWeight: '800',
+  },
+  listSubtitle: {
+    fontSize: 13,
+    color: THEME.muted,
+    marginBottom: 14,
+    lineHeight: 19,
+  },
+  addSetupBtn: {
+    backgroundColor: THEME.slateBlue,
+    borderRadius: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    marginBottom: 16,
+    ...BRUTAL_BUTTON,
+  },
+  addSetupBtnText: {
+    color: THEME.surface,
+    fontSize: 15,
+    fontWeight: '900',
+  },
+  emptyCard: {
+    backgroundColor: THEME.surface,
+    borderRadius: 16,
+    padding: 24,
+    alignItems: 'center',
+    ...BRUTAL_BORDER,
+  },
+  emptyIcon: {
+    fontSize: 24,
+    fontWeight: '900',
+    letterSpacing: 6,
+    color: THEME.ink,
+    marginBottom: 10,
+  },
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: THEME.ink,
+    marginBottom: 4,
+  },
+  emptyDesc: {
+    fontSize: 13,
+    color: THEME.muted,
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  setupList: {
+    gap: 12,
   },
 });

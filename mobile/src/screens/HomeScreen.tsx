@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -6,8 +6,11 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { ConfirmModal } from '../components';
 import { useGameStore } from '../store/useGameStore';
 import { BRUTAL_BORDER, BRUTAL_BUTTON, THEME } from '../theme/neoBrutal';
+import { SavedGameSession } from '../types/game';
 
 interface GameCardItem {
   id: string;
@@ -54,69 +57,152 @@ const GAME_CARDS: GameCardItem[] = [
 ];
 
 export function HomeScreen() {
-  const { selectGame, openSettings } = useGameStore();
+  const {
+    selectGame,
+    openHistory,
+    savedInProgressGames,
+    gameHistory,
+    resumeSavedGame,
+    deleteSavedGame,
+  } = useGameStore();
+
+  const [deletingGame, setDeletingGame] = useState<SavedGameSession | null>(
+    null,
+  );
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <View style={styles.topRow}>
-        <View style={styles.heroPill}>
-          <Text style={styles.heroPillText}>
-            SỔ GHI ĐIỂM ĐÁNH BÀI • NHANH & GỌN
-          </Text>
+    <View style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.container}>
+        <View style={styles.topRow}>
+          <View style={styles.heroPill}>
+            <Text style={styles.heroPillText}>
+              SỔ GHI ĐIỂM ĐÁNH BÀI • NHANH & GỌN
+            </Text>
+          </View>
+          <TouchableOpacity style={styles.historyBtn} onPress={openHistory}>
+            <Ionicons name="time-outline" size={15} color={THEME.ink} />
+            <Text style={styles.historyBtnText}>
+              Lịch sử{gameHistory.length > 0 ? ` (${gameHistory.length})` : ''}
+            </Text>
+          </TouchableOpacity>
         </View>
-        <TouchableOpacity style={styles.settingsBtn} onPress={openSettings}>
-          <Text style={styles.settingsBtnText}>⚙️ Cài đặt</Text>
-        </TouchableOpacity>
-      </View>
 
-      <Text style={styles.title}>Chọn Trò Chơi Để Bắt Đầu.</Text>
-      <Text style={styles.subtitle}>
-        Lưu điểm từng ván, tự động cộng dồn, hỗ trợ luật phạt riêng cho nhóm bạn.
-      </Text>
+        <Text style={styles.title}>Chọn Trò Chơi Để Bắt Đầu.</Text>
+        <Text style={styles.subtitle}>
+          Lưu điểm từng ván, tự động cộng dồn, hỗ trợ luật phạt riêng cho nhóm
+          bạn.
+        </Text>
 
-      <View style={styles.grid}>
-        {GAME_CARDS.map((card) => (
-          <TouchableOpacity
-            key={card.id}
-            activeOpacity={card.available ? 0.85 : 1}
-            style={[
-              styles.card,
-              { backgroundColor: card.bg },
-              !card.available && styles.cardDisabled,
-            ]}
-            onPress={() => {
-              if (card.available && card.id === 'tien_len') {
-                selectGame('tien_len');
-              }
-            }}
-          >
-            <Text style={styles.cardIcon}>{card.icon}</Text>
-            <Text style={styles.cardTitle}>{card.title}</Text>
-            <Text style={styles.cardSubtitle}>{card.subtitle}</Text>
+        {savedInProgressGames.length > 0 && (
+          <View style={styles.resumeSection}>
+            <Text style={styles.resumeHeading}>Chơi tiếp bàn đang dở</Text>
+            <View style={styles.resumeList}>
+              {savedInProgressGames.map((game) => (
+                <View key={game.id} style={styles.resumeCard}>
+                  <View style={styles.resumeTopRow}>
+                    <Text style={styles.resumeTitle} numberOfLines={1}>
+                      Tiến Lên • {game.playerCount} người
+                    </Text>
+                    <View style={styles.resumeBadge}>
+                      <Text style={styles.resumeBadgeText}>
+                        {game.rounds.length} ván
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={styles.resumePlayers}>
+                    {game.players
+                      .map((p) => `${p.displayName} (${p.currentScore})`)
+                      .join(' · ')}
+                  </Text>
+                  <View style={styles.resumeActions}>
+                    <TouchableOpacity
+                      style={styles.resumePlayBtn}
+                      onPress={() => resumeSavedGame(game.id)}
+                    >
+                      <Ionicons name="play" size={14} color={THEME.surface} />
+                      <Text style={styles.resumePlayText}>Chơi tiếp</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.resumeDeleteBtn}
+                      onPress={() => setDeletingGame(game)}
+                      accessibilityLabel="Xóa bàn đang lưu"
+                    >
+                      <Ionicons
+                        name="trash-outline"
+                        size={17}
+                        color={THEME.loseText}
+                      />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
 
-            <View
+        <View style={styles.grid}>
+          {GAME_CARDS.map((card) => (
+            <TouchableOpacity
+              key={card.id}
+              activeOpacity={card.available ? 0.85 : 1}
               style={[
-                styles.cardBadge,
-                card.available ? styles.badgeActive : styles.badgeSoon,
+                styles.card,
+                { backgroundColor: card.bg },
+                !card.available && styles.cardDisabled,
               ]}
+              onPress={() => {
+                if (card.available && card.id === 'tien_len') {
+                  selectGame('tien_len');
+                }
+              }}
             >
-              <Text
+              <Text style={styles.cardIcon}>{card.icon}</Text>
+              <Text style={styles.cardTitle}>{card.title}</Text>
+              <Text style={styles.cardSubtitle}>{card.subtitle}</Text>
+
+              <View
                 style={[
-                  styles.cardBadgeText,
-                  card.available && styles.cardBadgeTextActive,
+                  styles.cardBadge,
+                  card.available ? styles.badgeActive : styles.badgeSoon,
                 ]}
               >
-                {card.available ? 'Mở bàn →' : 'Sắp ra mắt'}
-              </Text>
-            </View>
-          </TouchableOpacity>
-        ))}
-      </View>
-    </ScrollView>
+                <Text
+                  style={[
+                    styles.cardBadgeText,
+                    card.available && styles.cardBadgeTextActive,
+                  ]}
+                >
+                  {card.available ? 'Mở bàn →' : 'Sắp ra mắt'}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </ScrollView>
+
+      <ConfirmModal
+        visible={deletingGame !== null}
+        title="Xóa bàn đang lưu?"
+        description="Bạn có chắc muốn xóa bàn chơi dở dang này khỏi mục Chơi tiếp không?"
+        confirmLabel="Xóa"
+        confirmVariant="danger"
+        onCancel={() => setDeletingGame(null)}
+        onConfirm={() => {
+          if (deletingGame) {
+            deleteSavedGame(deletingGame.id);
+          }
+          setDeletingGame(null);
+        }}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: THEME.bg,
+  },
   container: {
     padding: 20,
     paddingTop: 56,
@@ -140,14 +226,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
   },
-  settingsBtn: {
+  historyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     backgroundColor: THEME.cream,
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 6,
     ...BRUTAL_BUTTON,
   },
-  settingsBtnText: {
+  historyBtnText: {
     color: THEME.ink,
     fontSize: 12,
     fontWeight: '800',
@@ -168,8 +257,89 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: THEME.muted,
     marginTop: 8,
-    marginBottom: 24,
+    marginBottom: 20,
     lineHeight: 20,
+  },
+  resumeSection: {
+    marginBottom: 20,
+  },
+  resumeHeading: {
+    fontSize: 13,
+    fontWeight: '900',
+    color: THEME.ink,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 8,
+  },
+  resumeList: {
+    gap: 10,
+  },
+  resumeCard: {
+    backgroundColor: THEME.cream,
+    borderRadius: 14,
+    padding: 12,
+    ...BRUTAL_BORDER,
+  },
+  resumeTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+    gap: 8,
+  },
+  resumeTitle: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '900',
+    color: THEME.ink,
+  },
+  resumeBadge: {
+    backgroundColor: THEME.surface,
+    borderWidth: 1.5,
+    borderColor: THEME.ink,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  resumeBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: THEME.ink,
+  },
+  resumePlayers: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: THEME.muted,
+    marginBottom: 10,
+  },
+  resumeActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  resumePlayBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: THEME.sage,
+    borderRadius: 10,
+    paddingVertical: 8,
+    ...BRUTAL_BUTTON,
+  },
+  resumePlayText: {
+    color: THEME.surface,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  resumeDeleteBtn: {
+    width: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: THEME.loseBg,
+    borderRadius: 10,
+    paddingVertical: 8,
+    ...BRUTAL_BUTTON,
   },
   grid: {
     flexDirection: 'row',
