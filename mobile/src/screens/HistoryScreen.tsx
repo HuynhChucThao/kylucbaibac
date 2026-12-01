@@ -26,8 +26,13 @@ function formatSavedDate(iso: string): string {
 }
 
 export function HistoryScreen() {
-  const { gameHistory, closeHistory, openHistoryGame, deleteHistoryGame } =
-    useGameStore();
+  const {
+    gameHistory,
+    closeHistory,
+    openHistoryGame,
+    deleteHistoryGame,
+    showToast,
+  } = useGameStore();
   const [deletingItem, setDeletingItem] = useState<SavedGameSession | null>(
     null,
   );
@@ -127,6 +132,7 @@ export function HistoryScreen() {
         onConfirm={() => {
           if (deletingItem) {
             deleteHistoryGame(deletingItem.id);
+            showToast('Đã xóa khỏi Lịch sử!');
           }
           setDeletingItem(null);
         }}

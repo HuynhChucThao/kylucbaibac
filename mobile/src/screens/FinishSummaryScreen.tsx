@@ -33,6 +33,7 @@ export function FinishSummaryScreen() {
     rounds,
     playerCount,
     winnerId,
+    winCondition,
     viewingHistory,
     gameHistory,
     openBoardReview,
@@ -50,14 +51,21 @@ export function FinishSummaryScreen() {
   const summary = useMemo(() => {
     const sorted = [...players].sort((a, b) => {
       if (b.currentScore !== a.currentScore) {
-        return b.currentScore - a.currentScore;
+        return winCondition === 'lowest_score'
+          ? a.currentScore - b.currentScore
+          : b.currentScore - a.currentScore;
       }
       return a.seatOrder - b.seatOrder;
     });
 
     let currentRank = 1;
     const standings = sorted.map((player, idx) => {
-      if (idx > 0 && player.currentScore < sorted[idx - 1].currentScore) {
+      if (
+        idx > 0 &&
+        (winCondition === 'lowest_score'
+          ? player.currentScore > sorted[idx - 1].currentScore
+          : player.currentScore < sorted[idx - 1].currentScore)
+      ) {
         currentRank = idx + 1;
       }
       return { player, rank: currentRank };
@@ -337,7 +345,10 @@ export function FinishSummaryScreen() {
                 isSavedToHistory && { opacity: 0.7 },
               ]}
               disabled={isSavedToHistory}
-              onPress={saveCurrentGameToHistory}
+              onPress={async () => {
+                await saveCurrentGameToHistory();
+                useGameStore.getState().showToast('Đã lưu vào Lịch sử!');
+              }}
             >
               <Text style={styles.continueText}>
                 {isSavedToHistory ? '✓ Đã lưu Lịch sử' : 'Lưu vào Lịch sử'}

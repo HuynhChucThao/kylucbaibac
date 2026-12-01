@@ -1,4 +1,22 @@
-export type GameType = 'tien_len';
+export type GameType = string;
+
+export type RoundInputMode = 'ranking' | 'direct_points';
+
+export type WinCondition = 'highest_score' | 'lowest_score';
+
+export type HighlightMode =
+  | 'highest_green_lowest_red'
+  | 'lowest_green_highest_red';
+
+export interface CustomGameDefinition {
+  id: string;
+  name: string;
+  icon: string;
+  inputMode: RoundInputMode;
+  winCondition: WinCondition;
+  highlightMode: HighlightMode;
+  createdAt: string;
+}
 
 export type PlayerCount = 2 | 3 | 4;
 
@@ -32,17 +50,24 @@ export interface SavedSetupPreferences {
   penaltyRules: PenaltyRule[];
   preventNegativeScore?: boolean;
   showRoundDelta?: boolean;
+  usePenaltyRules?: boolean;
+  winCondition?: WinCondition;
+  highlightMode?: HighlightMode;
 }
 
 export interface SavedTableSetup extends SavedSetupPreferences {
   id: string;
   name: string;
+  gameType?: GameType;
   updatedAt: string;
 }
 
 export interface SavedGameSession {
   id: string;
   name: string;
+  gameType?: GameType;
+  winCondition?: WinCondition;
+  highlightMode?: HighlightMode;
   playerCount: PlayerCount;
   rankPoints: RankPointsConfig;
   penaltyRules: PenaltyRule[];
@@ -86,6 +111,7 @@ export interface Round {
   roundNumber: number;
   entries: RoundEntry[];
   events: RoundEvent[];
+  directPointsByPlayer?: Record<string, number>;
   createdAt: string;
 }
 

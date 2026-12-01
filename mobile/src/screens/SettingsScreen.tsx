@@ -29,7 +29,8 @@ const MODE_OPTIONS: { key: PenaltyMode; label: string; desc: string }[] = [
 ];
 
 export function SettingsScreen() {
-  const { savedSetup, saveSetupPreferences, closeSettings } = useGameStore();
+  const { savedSetup, saveSetupPreferences, closeSettings, showToast } =
+    useGameStore();
 
   const [rules, setRules] = useState<PenaltyRule[]>(() =>
     savedSetup?.penaltyRules?.length
@@ -111,6 +112,7 @@ export function SettingsScreen() {
     setIsDirty(false);
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 1800);
+    showToast('Đã lưu cài đặt luật!');
   };
 
   const handleBackPress = () => {

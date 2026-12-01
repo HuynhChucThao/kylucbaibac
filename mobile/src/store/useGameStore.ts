@@ -1,8 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import {
+  CustomGameDefinition,
   DEFAULT_PENALTY_RULES,
   GameType,
+  HighlightMode,
   PenaltyRule,
   Player,
   PlayerCount,
@@ -13,23 +15,30 @@ import {
   SavedGameSession,
   SavedSetupPreferences,
   SavedTableSetup,
+  WinCondition,
 } from '../types/game';
 
 const SETUP_STORAGE_KEY = 'tienlen_default_setup_v1';
 const SAVED_SETUPS_STORAGE_KEY = 'tienlen_saved_setups_v1';
 const IN_PROGRESS_GAMES_KEY = 'tienlen_in_progress_games_v1';
 const GAME_HISTORY_KEY = 'tienlen_game_history_v1';
+const CUSTOM_GAMES_KEY = 'tienlen_custom_games_v1';
 
 interface GameState {
   selectedGame: GameType | null;
   showSettings: boolean;
   showHistory: boolean;
   viewingHistory: boolean;
+  toastMessage: string | null;
   savedSetup: SavedSetupPreferences | null;
   savedSetups: SavedTableSetup[];
+  customGames: CustomGameDefinition[];
   savedInProgressGames: SavedGameSession[];
   gameHistory: SavedGameSession[];
   sessionId: string | null;
+  activeGameType: GameType;
+  winCondition: WinCondition;
+  highlightMode: HighlightMode;
   playerCount: PlayerCount;
   rankPoints: RankPointsConfig;
   penaltyRules: PenaltyRule[];
@@ -46,6 +55,8 @@ interface GameState {
   closeSettings: () => void;
   openHistory: () => void;
   closeHistory: () => void;
+  showToast: (message: string) => void;
+  clearToast: () => void;
   goHome: () => void;
   loadSavedSetup: () => Promise<void>;
   saveSetupPreferences: (prefs: SavedSetupPreferences) => Promise<void>;
@@ -53,6 +64,10 @@ interface GameState {
     setup: Omit<SavedTableSetup, 'id' | 'updatedAt'> & { id?: string },
   ) => Promise<SavedTableSetup>;
   deleteTableSetup: (id: string) => Promise<void>;
+  addCustomGame: (
+    game: Omit<CustomGameDefinition, 'id' | 'createdAt'>,
+  ) => Promise<CustomGameDefinition>;
+  deleteCustomGame: (id: string) => Promise<void>;
   saveAndExitGame: () => Promise<void>;
   resumeSavedGame: (id: string) => void;
   deleteSavedGame: (id: string) => Promise<void>;
@@ -68,11 +83,23 @@ interface GameState {
     penaltyRules: PenaltyRule[],
     preventNegativeScore?: boolean,
     showRoundDelta?: boolean,
+    gameType?: GameType,
+    winCondition?: WinCondition,
+    highlightMode?: HighlightMode,
   ) => void;
   recordRound: (rankedPlayerIds: string[], events?: RoundEvent[]) => void;
+  recordDirectRound: (
+    pointsByPlayer: Record<string, number>,
+    events?: RoundEvent[],
+  ) => void;
   updateRound: (
     roundId: string,
     rankedPlayerIds: string[],
+    events?: RoundEvent[],
+  ) => void;
+  updateDirectRound: (
+    roundId: string,
+    pointsByPlayer: Record<string, number>,
     events?: RoundEvent[],
   ) => void;
   deleteRound: (roundId: string) => void;
@@ -84,31 +111,28 @@ interface GameState {
   resetGame: () => void;
 }
 
-function findTopPlayerId(players: Player[]): string | null {
+function findWinnerId(
+  players: Player[],
+  winCondition: WinCondition = 'highest_score',
+): string | null {
   if (players.length === 0) return null;
   return players.reduce((best, cur) =>
-    cur.currentScore > best.currentScore ? cur : best,
+    winCondition === 'lowest_score'
+      ? cur.currentScore < best.currentScore
+        ? cur
+        : best
+      : cur.currentScore > best.currentScore
+        ? cur
+        : best,
   ).id;
 }
 
-function buildRoundEntries(
-  rankedPlayerIds: string[],
+function computeBonusMap(
   players: Player[],
-  rankPoints: RankPointsConfig,
   events: RoundEvent[],
-): RoundEntry[] {
+  preLastPlayerId?: string,
+): Map<string, number> {
   const bonusMap = new Map<string, number>();
-  const preLastPlayerId =
-    rankedPlayerIds.length >= 2
-      ? rankedPlayerIds[rankedPlayerIds.length - 2]
-      : rankedPlayerIds[0];
-
-  const hasAllLoseToiTrang = events.some(
-    (ev) => ev.mode === 'toi_trang_all_lose',
-  );
-  const allLoseWinnerId = events.find(
-    (ev) => ev.mode === 'toi_trang_all_lose',
-  )?.toPlayerId;
 
   for (const ev of events) {
     if (ev.mode === 'toi_trang' || ev.mode === 'toi_trang_all_lose') {
@@ -155,6 +179,28 @@ function buildRoundEntries(
     }
   }
 
+  return bonusMap;
+}
+
+function buildRoundEntries(
+  rankedPlayerIds: string[],
+  players: Player[],
+  rankPoints: RankPointsConfig,
+  events: RoundEvent[],
+): RoundEntry[] {
+  const preLastPlayerId =
+    rankedPlayerIds.length >= 2
+      ? rankedPlayerIds[rankedPlayerIds.length - 2]
+      : rankedPlayerIds[0];
+  const bonusMap = computeBonusMap(players, events, preLastPlayerId);
+
+  const hasAllLoseToiTrang = events.some(
+    (ev) => ev.mode === 'toi_trang_all_lose',
+  );
+  const allLoseWinnerId = events.find(
+    (ev) => ev.mode === 'toi_trang_all_lose',
+  )?.toPlayerId;
+
   return rankedPlayerIds.map((playerId, idx) => {
     const rank =
       hasAllLoseToiTrang && allLoseWinnerId
@@ -174,11 +220,46 @@ function buildRoundEntries(
   });
 }
 
+function buildDirectRoundEntries(
+  players: Player[],
+  pointsByPlayer: Record<string, number>,
+  events: RoundEvent[],
+  highlightMode: HighlightMode = 'highest_green_lowest_red',
+): RoundEntry[] {
+  const bonusMap = computeBonusMap(players, events);
+  const raw = players.map((p) => {
+    const rPts = pointsByPlayer[p.id] ?? 0;
+    const bPts = bonusMap.get(p.id) ?? 0;
+    return { playerId: p.id, rankPoints: rPts, bonusPoints: bPts, totalDelta: rPts + bPts };
+  });
+
+  const totals = raw.map((e) => e.totalDelta);
+  const maxTotal = totals.length > 0 ? Math.max(...totals) : 0;
+  const minTotal = totals.length > 0 ? Math.min(...totals) : 0;
+  const hasSpread = maxTotal > minTotal;
+  const greenScore =
+    highlightMode === 'lowest_green_highest_red' ? minTotal : maxTotal;
+  const redScore =
+    highlightMode === 'lowest_green_highest_red' ? maxTotal : minTotal;
+
+  return raw.map((e) => ({
+    ...e,
+    rank: !hasSpread
+      ? 0
+      : e.totalDelta === greenScore
+        ? 1
+        : e.totalDelta === redScore
+          ? players.length
+          : 2,
+  }));
+}
+
 function recalculateBoardState(
   players: Player[],
   rounds: Round[],
   targetScore: number | null,
   preventNegativeScore: boolean,
+  winCondition: WinCondition = 'highest_score',
 ) {
   const scoreMap = new Map<string, number>();
   for (const r of rounds) {
@@ -208,7 +289,7 @@ function recalculateBoardState(
     players: updatedPlayers,
     rounds,
     isFinished: reachedTarget,
-    winnerId: reachedTarget ? findTopPlayerId(updatedPlayers) : null,
+    winnerId: reachedTarget ? findWinnerId(updatedPlayers, winCondition) : null,
   };
 }
 
@@ -217,11 +298,16 @@ export const useGameStore = create<GameState>((set, get) => ({
   showSettings: false,
   showHistory: false,
   viewingHistory: false,
+  toastMessage: null,
   savedSetup: null,
   savedSetups: [],
+  customGames: [],
   savedInProgressGames: [],
   gameHistory: [],
   sessionId: null,
+  activeGameType: 'tien_len',
+  winCondition: 'highest_score',
+  highlightMode: 'highest_green_lowest_red',
   playerCount: 4,
   rankPoints: { 1: 2, 2: 1, 3: -1, 4: -2 },
   penaltyRules: DEFAULT_PENALTY_RULES,
@@ -244,6 +330,10 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   closeHistory: () => set({ showHistory: false }),
 
+  showToast: (message) => set({ toastMessage: message }),
+
+  clearToast: () => set({ toastMessage: null }),
+
   goHome: () =>
     set({
       selectedGame: null,
@@ -260,12 +350,14 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   loadSavedSetup: async () => {
     try {
-      const [rawList, rawSingle, rawInProgress, rawHistory] = await Promise.all([
-        AsyncStorage.getItem(SAVED_SETUPS_STORAGE_KEY),
-        AsyncStorage.getItem(SETUP_STORAGE_KEY),
-        AsyncStorage.getItem(IN_PROGRESS_GAMES_KEY),
-        AsyncStorage.getItem(GAME_HISTORY_KEY),
-      ]);
+      const [rawList, rawSingle, rawInProgress, rawHistory, rawCustomGames] =
+        await Promise.all([
+          AsyncStorage.getItem(SAVED_SETUPS_STORAGE_KEY),
+          AsyncStorage.getItem(SETUP_STORAGE_KEY),
+          AsyncStorage.getItem(IN_PROGRESS_GAMES_KEY),
+          AsyncStorage.getItem(GAME_HISTORY_KEY),
+          AsyncStorage.getItem(CUSTOM_GAMES_KEY),
+        ]);
 
       let savedSetups: SavedTableSetup[] = [];
       let savedSetup: SavedSetupPreferences | null = null;
@@ -298,6 +390,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       const gameHistory = rawHistory
         ? ((JSON.parse(rawHistory) as SavedGameSession[]) ?? [])
         : [];
+      const customGames = rawCustomGames
+        ? ((JSON.parse(rawCustomGames) as CustomGameDefinition[]) ?? [])
+        : [];
 
       set({
         savedSetups,
@@ -306,6 +401,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           ? savedInProgressGames
           : [],
         gameHistory: Array.isArray(gameHistory) ? gameHistory : [],
+        customGames: Array.isArray(customGames) ? customGames : [],
       });
     } catch {
       // Ignore storage read errors
@@ -414,6 +510,32 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
   },
 
+  addCustomGame: async (game) => {
+    const newGame: CustomGameDefinition = {
+      ...game,
+      id: `game-${Date.now()}`,
+      createdAt: new Date().toISOString(),
+    };
+    const nextList = [...get().customGames, newGame];
+    set({ customGames: nextList });
+    try {
+      await AsyncStorage.setItem(CUSTOM_GAMES_KEY, JSON.stringify(nextList));
+    } catch {
+      // Ignore storage write errors
+    }
+    return newGame;
+  },
+
+  deleteCustomGame: async (id) => {
+    const nextGames = get().customGames.filter((g) => g.id !== id);
+    set({ customGames: nextGames });
+    try {
+      await AsyncStorage.setItem(CUSTOM_GAMES_KEY, JSON.stringify(nextGames));
+    } catch {
+      // Ignore storage write errors
+    }
+  },
+
   startGame: (
     playerCount,
     playerNames,
@@ -422,7 +544,17 @@ export const useGameStore = create<GameState>((set, get) => ({
     penaltyRules,
     preventNegativeScore = false,
     showRoundDelta = false,
+    gameType,
+    winCondition,
+    highlightMode,
   ) => {
+    const resolvedType = gameType ?? get().selectedGame ?? 'tien_len';
+    const customDef = get().customGames.find((g) => g.id === resolvedType);
+    const resolvedWin =
+      winCondition ?? customDef?.winCondition ?? 'highest_score';
+    const resolvedHighlight =
+      highlightMode ?? customDef?.highlightMode ?? 'highest_green_lowest_red';
+
     const players: Player[] = playerNames.map((name, idx) => ({
       id: `p-${idx + 1}`,
       displayName: name.trim() || `Người chơi ${idx + 1}`,
@@ -432,6 +564,9 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     set({
       sessionId: `local-${Date.now()}`,
+      activeGameType: resolvedType,
+      winCondition: resolvedWin,
+      highlightMode: resolvedHighlight,
       playerCount,
       rankPoints,
       penaltyRules,
@@ -453,6 +588,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       rankPoints,
       targetScore,
       preventNegativeScore,
+      winCondition,
       isFinished,
     } = get();
     if (isFinished) return;
@@ -479,13 +615,59 @@ export const useGameStore = create<GameState>((set, get) => ({
         [...rounds, newRound],
         targetScore,
         preventNegativeScore,
+        winCondition,
+      ),
+    );
+  },
+
+  recordDirectRound: (pointsByPlayer, events = []) => {
+    const {
+      players,
+      rounds,
+      targetScore,
+      preventNegativeScore,
+      winCondition,
+      highlightMode,
+      isFinished,
+    } = get();
+    if (isFinished) return;
+
+    const nextNumber = rounds.length + 1;
+    const entries = buildDirectRoundEntries(
+      players,
+      pointsByPlayer,
+      events,
+      highlightMode,
+    );
+    const newRound: Round = {
+      id: `r-${nextNumber}-${Date.now()}`,
+      roundNumber: nextNumber,
+      entries,
+      events,
+      directPointsByPlayer: { ...pointsByPlayer },
+      createdAt: new Date().toISOString(),
+    };
+
+    set(
+      recalculateBoardState(
+        players,
+        [...rounds, newRound],
+        targetScore,
+        preventNegativeScore,
+        winCondition,
       ),
     );
   },
 
   updateRound: (roundId, rankedPlayerIds, events = []) => {
-    const { players, rounds, rankPoints, targetScore, preventNegativeScore } =
-      get();
+    const {
+      players,
+      rounds,
+      rankPoints,
+      targetScore,
+      preventNegativeScore,
+      winCondition,
+    } = get();
     const updatedRounds = rounds.map((r) => {
       if (r.id !== roundId) return r;
       return {
@@ -501,12 +683,49 @@ export const useGameStore = create<GameState>((set, get) => ({
         updatedRounds,
         targetScore,
         preventNegativeScore,
+        winCondition,
+      ),
+    );
+  },
+
+  updateDirectRound: (roundId, pointsByPlayer, events = []) => {
+    const {
+      players,
+      rounds,
+      targetScore,
+      preventNegativeScore,
+      winCondition,
+      highlightMode,
+    } = get();
+    const updatedRounds = rounds.map((r) => {
+      if (r.id !== roundId) return r;
+      return {
+        ...r,
+        entries: buildDirectRoundEntries(
+          players,
+          pointsByPlayer,
+          events,
+          highlightMode,
+        ),
+        events,
+        directPointsByPlayer: { ...pointsByPlayer },
+      };
+    });
+
+    set(
+      recalculateBoardState(
+        players,
+        updatedRounds,
+        targetScore,
+        preventNegativeScore,
+        winCondition,
       ),
     );
   },
 
   deleteRound: (roundId) => {
-    const { players, rounds, targetScore, preventNegativeScore } = get();
+    const { players, rounds, targetScore, preventNegativeScore, winCondition } =
+      get();
     const filtered = rounds
       .filter((r) => r.id !== roundId)
       .map((r, idx) => ({ ...r, roundNumber: idx + 1 }));
@@ -517,12 +736,14 @@ export const useGameStore = create<GameState>((set, get) => ({
         filtered,
         targetScore,
         preventNegativeScore,
+        winCondition,
       ),
     );
   },
 
   undoLastRound: () => {
-    const { players, rounds, targetScore, preventNegativeScore } = get();
+    const { players, rounds, targetScore, preventNegativeScore, winCondition } =
+      get();
     if (rounds.length === 0) return;
 
     const restRounds = rounds.slice(0, -1);
@@ -532,16 +753,17 @@ export const useGameStore = create<GameState>((set, get) => ({
         restRounds,
         targetScore,
         preventNegativeScore,
+        winCondition,
       ),
     );
   },
 
   finishGame: () => {
-    const { players } = get();
+    const { players, winCondition } = get();
     set({
       isFinished: true,
       reviewingBoard: false,
-      winnerId: findTopPlayerId(players),
+      winnerId: findWinnerId(players, winCondition),
     });
   },
 
@@ -576,6 +798,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     const snapshot: SavedGameSession = {
       id: s.sessionId,
       name: `Bàn ${s.playerCount} người • ${s.players.map((p) => p.displayName).join(', ')}`,
+      gameType: s.activeGameType,
+      winCondition: s.winCondition,
+      highlightMode: s.highlightMode,
       playerCount: s.playerCount,
       rankPoints: s.rankPoints,
       penaltyRules: s.penaltyRules,
@@ -617,8 +842,12 @@ export const useGameStore = create<GameState>((set, get) => ({
   resumeSavedGame: (id) => {
     const found = get().savedInProgressGames.find((g) => g.id === id);
     if (!found) return;
+    const gType = found.gameType ?? 'tien_len';
     set({
-      selectedGame: 'tien_len',
+      selectedGame: gType,
+      activeGameType: gType,
+      winCondition: found.winCondition ?? 'highest_score',
+      highlightMode: found.highlightMode ?? 'highest_green_lowest_red',
       showSettings: false,
       showHistory: false,
       viewingHistory: false,
@@ -656,6 +885,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     const snapshot: SavedGameSession = {
       id: s.sessionId,
       name: `Bàn ${s.playerCount} người • ${s.players.map((p) => p.displayName).join(', ')}`,
+      gameType: s.activeGameType,
+      winCondition: s.winCondition,
+      highlightMode: s.highlightMode,
       playerCount: s.playerCount,
       rankPoints: s.rankPoints,
       penaltyRules: s.penaltyRules,
@@ -665,7 +897,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       players: s.players,
       rounds: s.rounds,
       isFinished: true,
-      winnerId: s.winnerId ?? findTopPlayerId(s.players),
+      winnerId: s.winnerId ?? findWinnerId(s.players, s.winCondition),
       savedAt: new Date().toISOString(),
     };
     const nextHistory = [
@@ -695,8 +927,12 @@ export const useGameStore = create<GameState>((set, get) => ({
   openHistoryGame: (id) => {
     const found = get().gameHistory.find((g) => g.id === id);
     if (!found) return;
+    const gType = found.gameType ?? 'tien_len';
     set({
-      selectedGame: 'tien_len',
+      selectedGame: gType,
+      activeGameType: gType,
+      winCondition: found.winCondition ?? 'highest_score',
+      highlightMode: found.highlightMode ?? 'highest_green_lowest_red',
       showSettings: false,
       showHistory: false,
       viewingHistory: true,

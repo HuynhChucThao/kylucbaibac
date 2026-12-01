@@ -8,6 +8,7 @@ import { GameBoardScreen } from './src/screens/GameBoardScreen';
 import { FinishSummaryScreen } from './src/screens/FinishSummaryScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { HistoryScreen } from './src/screens/HistoryScreen';
+import { SuccessToast } from './src/components';
 import { THEME } from './src/theme/neoBrutal';
 
 export default function App() {
@@ -21,6 +22,8 @@ export default function App() {
     showHistory,
     isFinished,
     reviewingBoard,
+    toastMessage,
+    clearToast,
     loadSavedSetup,
   } = useGameStore();
 
@@ -67,6 +70,7 @@ export default function App() {
         }
       >
         {content}
+        <SuccessToast message={toastMessage} onHide={clearToast} />
       </View>
     </View>
   );

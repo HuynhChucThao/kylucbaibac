@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
+  KeyboardAvoidingView,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
   useWindowDimensions,
@@ -24,6 +27,10 @@ export function GameBoardScreen() {
   const {
     players,
     rounds,
+    activeGameType,
+    winCondition,
+    highlightMode,
+    customGames,
     playerCount,
     rankPoints,
     penaltyRules,
@@ -33,7 +40,9 @@ export function GameBoardScreen() {
     isFinished,
     winnerId,
     recordRound,
+    recordDirectRound,
     updateRound,
+    updateDirectRound,
     deleteRound,
     undoLastRound,
     finishGame,
@@ -41,6 +50,7 @@ export function GameBoardScreen() {
     continuePlaying,
     resetGame,
     saveAndExitGame,
+    showToast,
   } = useGameStore();
 
   const { width: winWidth, height: winHeight } = useWindowDimensions();
@@ -49,9 +59,20 @@ export function GameBoardScreen() {
   const isCompactLandscape = isWideSplit && winHeight < 520;
   const isLargeScreen = isWideSplit && winHeight >= 520;
 
+  const customGameDef = customGames.find((g) => g.id === activeGameType);
+  const isFreeMode =
+    activeGameType === 'custom' ||
+    customGameDef?.inputMode === 'direct_points';
+  const boardTitle = customGameDef
+    ? `Bàn ${customGameDef.name} (${playerCount} người)`
+    : isFreeMode
+      ? `Bàn Tự Do (${playerCount} người)`
+      : `Bàn Tiến Lên (${playerCount} người)`;
+
   const [rankSlots, setRankSlots] = useState<(string | null)[]>(() =>
     Array(playerCount).fill(null),
   );
+  const [directInputs, setDirectInputs] = useState<Record<string, string>>({});
   const [pendingEvents, setPendingEvents] = useState<RoundEvent[]>([]);
   const [editingRoundId, setEditingRoundId] = useState<string | null>(null);
   const [confirmLeaveToSetup, setConfirmLeaveToSetup] =
@@ -357,6 +378,19 @@ export function GameBoardScreen() {
 
   const handleStartEditRound = (round: Round) => {
     cancelPenaltyMode();
+    if (isFreeMode) {
+      const nextInputs: Record<string, string> = {};
+      players.forEach((p) => {
+        const entry = round.entries.find((e) => e.playerId === p.id);
+        const val =
+          round.directPointsByPlayer?.[p.id] ?? entry?.rankPoints ?? 0;
+        nextInputs[p.id] = String(val);
+      });
+      setDirectInputs(nextInputs);
+      setEditingRoundId(round.id);
+      setPendingEvents(round.events ? [...round.events] : []);
+      return;
+    }
     const orderedIds = [...round.entries]
       .sort((a, b) => a.rank - b.rank)
       .map((e) => e.playerId);
@@ -372,6 +406,7 @@ export function GameBoardScreen() {
   const handleCancelEdit = () => {
     setEditingRoundId(null);
     setRankSlots(Array(playerCount).fill(null));
+    setDirectInputs({});
     setPendingEvents([]);
     cancelPenaltyMode();
   };
@@ -380,14 +415,40 @@ export function GameBoardScreen() {
     if (!editingRoundId) return;
     deleteRound(editingRoundId);
     handleCancelEdit();
+    showToast('Đã xóa ván đấu!');
+  };
+
+  const parseDirectPoints = (): Record<string, number> => {
+    const out: Record<string, number> = {};
+    players.forEach((p) => {
+      const parsed = parseInt(directInputs[p.id] ?? '0', 10);
+      out[p.id] = Number.isNaN(parsed) ? 0 : parsed;
+    });
+    return out;
   };
 
   const handleConfirmRound = () => {
-    if (activeRule || !isOrderComplete) return;
+    if (activeRule) return;
+    if (isFreeMode) {
+      const pointsByPlayer = parseDirectPoints();
+      if (editingRoundId) {
+        updateDirectRound(editingRoundId, pointsByPlayer, pendingEvents);
+        setEditingRoundId(null);
+        showToast('Đã cập nhật ván đấu!');
+      } else {
+        if (isFinished) return;
+        recordDirectRound(pointsByPlayer, pendingEvents);
+      }
+      setDirectInputs({});
+      setPendingEvents([]);
+      return;
+    }
+    if (!isOrderComplete) return;
     const completedOrder = rankSlots.filter((id): id is string => id !== null);
     if (editingRoundId) {
       updateRound(editingRoundId, completedOrder, pendingEvents);
       setEditingRoundId(null);
+      showToast('Đã cập nhật ván đấu!');
     } else {
       if (isFinished) return;
       recordRound(completedOrder, pendingEvents);
@@ -532,6 +593,7 @@ export function GameBoardScreen() {
             onPrimaryAction: async () => {
               setConfirmLeaveToSetup(false);
               await saveAndExitGame();
+              showToast('Đã lưu bàn vào Chơi tiếp!');
             },
             cancelText: 'Ở lại',
             confirmText: 'Thoát không lưu',
@@ -628,12 +690,14 @@ export function GameBoardScreen() {
     ) : null;
 
   return (
-    <View
+    <KeyboardAvoidingView
       style={[
         styles.screen,
         isCompactLandscape && styles.screenCompactLandscape,
         isLargeScreen && styles.screenLarge,
       ]}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}
     >
       {/* Top Bar */}
       <View style={[styles.topBar, isWideSplit && styles.topBarLandscape]}>
@@ -650,12 +714,12 @@ export function GameBoardScreen() {
               <View style={styles.topBadge}>
                 <Text style={styles.topBadgeText}>
                   {targetScore !== null
-                    ? `MỤC TIÊU: ${targetScore} ĐIỂM`
+                    ? `${winCondition === 'lowest_score' ? 'MỤC TIÊU THUA' : 'MỤC TIÊU'}: ${targetScore} ĐIỂM`
                     : 'CHẾ ĐỘ TỰ DO'}
                 </Text>
               </View>
               <Text style={styles.titleLandscape} numberOfLines={1}>
-                Bàn Tiến Lên ({playerCount} người)
+                {boardTitle}
               </Text>
             </View>
             {topActionsNode}
@@ -673,14 +737,14 @@ export function GameBoardScreen() {
               <View style={styles.topBadge}>
                 <Text style={styles.topBadgeText}>
                   {targetScore !== null
-                    ? `MỤC TIÊU: ${targetScore} ĐIỂM`
+                    ? `${winCondition === 'lowest_score' ? 'MỤC TIÊU THUA' : 'MỤC TIÊU'}: ${targetScore} ĐIỂM`
                     : 'CHẾ ĐỘ TỰ DO'}
                 </Text>
               </View>
             </View>
             <View style={styles.topTitleRow}>
               <Text style={styles.title} numberOfLines={1}>
-                Bàn Tiến Lên ({playerCount} người)
+                {boardTitle}
               </Text>
               {topActionsNode}
             </View>
@@ -768,16 +832,24 @@ export function GameBoardScreen() {
                   const deltaStr =
                     delta > 0 ? `+${delta}` : delta < 0 ? `${delta}` : '___';
                   const cum = item.cumulativeByPlayer[p.id] ?? 0;
-                  const isFirst = entry?.rank === 1;
-                  const isLast = entry?.rank === playerCount;
+                  const isFirst =
+                    !isFreeMode && highlightMode === 'lowest_green_highest_red'
+                      ? entry?.rank === playerCount
+                      : entry?.rank === 1;
+                  const isLast =
+                    !isFreeMode && highlightMode === 'lowest_green_highest_red'
+                      ? entry?.rank === 1
+                      : entry?.rank === playerCount;
                   const hasBonus = (entry?.bonusPoints ?? 0) !== 0;
                   const rawTotalDelta = entry?.totalDelta ?? 0;
                   const isMinimalLastDeducted =
+                    !isFreeMode &&
                     !showDelta &&
                     isLast &&
                     isNonNegativeLastMode &&
                     rawTotalDelta < 0;
                   const isMinimalLastBlank =
+                    !isFreeMode &&
                     !showDelta &&
                     isLast &&
                     ((isNonNegativeLastMode && rawTotalDelta === 0) ||
@@ -921,11 +993,13 @@ export function GameBoardScreen() {
                 <Text style={styles.dockHintLeft} numberOfLines={1}>
                   {activeRule
                     ? 'Đang chọn phạt...'
-                    : isAllLoseLocked
-                      ? 'Tới trắng (thua hết) • Đã khóa'
-                      : rottenPlayerIds.size > 0
-                        ? 'Chạm thứ tự về (Bét đã khóa)'
-                        : 'Chạm thứ tự về'}
+                    : isFreeMode
+                      ? 'Nhập điểm +/- từng người'
+                      : isAllLoseLocked
+                        ? 'Tới trắng (thua hết) • Đã khóa'
+                        : rottenPlayerIds.size > 0
+                          ? 'Chạm thứ tự về (Bét đã khóa)'
+                          : 'Chạm thứ tự về'}
                 </Text>
               )}
 
@@ -975,6 +1049,35 @@ export function GameBoardScreen() {
               ]}
             >
               {players.map((p, idx) => {
+                const pastel = THEME.pastels[idx % THEME.pastels.length];
+                if (isFreeMode && !activeRule) {
+                  return (
+                    <View
+                      key={p.id}
+                      style={[
+                        styles.tapChip,
+                        isLargeScreen && playerCount === 4 && styles.tapChipGrid,
+                        { backgroundColor: pastel },
+                      ]}
+                    >
+                      <Text style={styles.tapName} numberOfLines={1}>
+                        {p.displayName}
+                      </Text>
+                      <TextInput
+                        style={styles.directInput}
+                        selectTextOnFocus
+                        keyboardType="numbers-and-punctuation"
+                        placeholder="0"
+                        placeholderTextColor={THEME.subtle}
+                        value={directInputs[p.id] ?? ''}
+                        onChangeText={(val) =>
+                          setDirectInputs((prev) => ({ ...prev, [p.id]: val }))
+                        }
+                      />
+                    </View>
+                  );
+                }
+
                 const isSelectedForRank =
                   !activeRule && rankSlots.includes(p.id);
                 const isSelectedForPenalty =
@@ -982,7 +1085,6 @@ export function GameBoardScreen() {
                 const isCardLocked =
                   !activeRule &&
                   ((isFinished && !editingRoundId) || isPlayerRankLocked(p.id));
-                const pastel = THEME.pastels[idx % THEME.pastels.length];
                 const subLabel = getCardSubLabel(p.id);
 
                 return (
@@ -1041,10 +1143,10 @@ export function GameBoardScreen() {
             <TouchableOpacity
               style={[
                 styles.confirmBtn,
-                (activeRule !== null || !isOrderComplete) &&
+                (activeRule !== null || (!isFreeMode && !isOrderComplete)) &&
                 styles.btnDisabled,
               ]}
-              disabled={activeRule !== null || !isOrderComplete}
+              disabled={activeRule !== null || (!isFreeMode && !isOrderComplete)}
               onPress={handleConfirmRound}
             >
               <Text style={styles.confirmText}>
@@ -1086,7 +1188,7 @@ export function GameBoardScreen() {
         onCancel={() => activeConfirmModal?.onCancel()}
         onConfirm={() => activeConfirmModal?.onConfirm()}
       />
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -1871,6 +1973,21 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     marginTop: 2,
+  },
+  directInput: {
+    width: '100%',
+    height: 30,
+    marginTop: 5,
+    backgroundColor: THEME.surface,
+    borderWidth: 1.5,
+    borderColor: THEME.ink,
+    borderRadius: 8,
+    textAlign: 'center',
+    color: THEME.ink,
+    fontSize: 15,
+    fontWeight: '900',
+    paddingHorizontal: 4,
+    paddingVertical: 0,
   },
   actions: {
     flexDirection: 'row',

@@ -18,6 +18,7 @@ import {
 import {
   DEFAULT_PENALTY_RULES,
   DEFAULT_RANK_POINTS,
+  HighlightMode,
   PenaltyMode,
   PenaltyRule,
   PlayerCount,
@@ -25,6 +26,7 @@ import {
   RankPointsConfig,
   SavedTableSetup,
   TargetOption,
+  WinCondition,
 } from '../types/game';
 import { useGameStore } from '../store/useGameStore';
 import { BRUTAL_BORDER, BRUTAL_BUTTON, THEME } from '../theme/neoBrutal';
@@ -72,13 +74,26 @@ function formatTargetSummary(
 
 export function SetupScreen() {
   const {
+    selectedGame,
     savedSetup,
     savedSetups,
+    customGames,
     startGame,
     saveTableSetup,
     deleteTableSetup,
     goHome,
+    openSettings,
+    showToast,
   } = useGameStore();
+
+  const currentGameType = selectedGame ?? 'tien_len';
+  const customGameDef = customGames.find((g) => g.id === currentGameType);
+  const isFreeMode =
+    currentGameType === 'custom' ||
+    customGameDef?.inputMode === 'direct_points';
+  const filteredSetups = savedSetups.filter(
+    (s) => (s.gameType ?? 'tien_len') === currentGameType,
+  );
 
   const [viewMode, setViewMode] = useState<'list' | 'form'>('list');
   const [selectedSetupId, setSelectedSetupId] = useState<string | null>(
@@ -110,6 +125,13 @@ export function SetupScreen() {
   const [preventNegativeScore, setPreventNegativeScore] =
     useState<boolean>(false);
   const [showRoundDelta, setShowRoundDelta] = useState<boolean>(false);
+  const [usePenaltyRules, setUsePenaltyRules] = useState<boolean>(true);
+  const [winCondition, setWinCondition] = useState<WinCondition>(
+    customGameDef?.winCondition ?? 'highest_score',
+  );
+  const [highlightMode, setHighlightMode] = useState<HighlightMode>(
+    customGameDef?.highlightMode ?? 'highest_green_lowest_red',
+  );
 
   // Dropdown states for compact UI
   const [openRankDropdown, setOpenRankDropdown] = useState<boolean>(false);
@@ -134,6 +156,11 @@ export function SetupScreen() {
     );
     setPreventNegativeScore(false);
     setShowRoundDelta(false);
+    setUsePenaltyRules(!isFreeMode);
+    setWinCondition(customGameDef?.winCondition ?? 'highest_score');
+    setHighlightMode(
+      customGameDef?.highlightMode ?? 'highest_green_lowest_red',
+    );
     setOpenRankDropdown(false);
     setOpenTargetDropdown(false);
     setOpenPenaltyDropdown(false);
@@ -156,6 +183,18 @@ export function SetupScreen() {
     );
     setPreventNegativeScore(setup.preventNegativeScore ?? false);
     setShowRoundDelta(setup.showRoundDelta ?? false);
+    setUsePenaltyRules(
+      setup.usePenaltyRules ??
+        (setup.penaltyRules?.some((r) => r.enabled) ?? true),
+    );
+    setWinCondition(
+      setup.winCondition ?? customGameDef?.winCondition ?? 'highest_score',
+    );
+    setHighlightMode(
+      setup.highlightMode ??
+        customGameDef?.highlightMode ??
+        'highest_green_lowest_red',
+    );
     setOpenRankDropdown(false);
     setOpenTargetDropdown(false);
     setOpenPenaltyDropdown(false);
@@ -164,9 +203,14 @@ export function SetupScreen() {
   };
 
   const handleQuickPlay = (setup: SavedTableSetup) => {
-    const rules = setup.penaltyRules?.length
-      ? setup.penaltyRules
-      : DEFAULT_PENALTY_RULES.map((r) => ({ ...r }));
+    const useRules =
+      setup.usePenaltyRules ??
+      (setup.penaltyRules?.some((r) => r.enabled) ?? true);
+    const rules = !useRules
+      ? []
+      : setup.penaltyRules?.length
+        ? setup.penaltyRules
+        : DEFAULT_PENALTY_RULES.map((r) => ({ ...r }));
     startGame(
       setup.playerCount,
       setup.playerNames.slice(0, setup.playerCount),
@@ -175,6 +219,9 @@ export function SetupScreen() {
       rules,
       setup.preventNegativeScore ?? false,
       setup.showRoundDelta ?? false,
+      setup.gameType ?? currentGameType,
+      setup.winCondition ?? customGameDef?.winCondition,
+      setup.highlightMode ?? customGameDef?.highlightMode,
     );
   };
 
@@ -186,6 +233,7 @@ export function SetupScreen() {
     if (selectedSetupId === id) {
       setSelectedSetupId(null);
     }
+    showToast('Đã xóa thiết lập!');
   };
 
   const handleSelectCount = (count: PlayerCount) => {
@@ -228,12 +276,14 @@ export function SetupScreen() {
     resolveTargetScoreValue(targetOption, customTarget);
 
   const handleSaveSetup = async () => {
+    const isEditing = Boolean(editingSetupId);
     const resolvedName =
       setupName.trim() ||
-      `Bàn ${playerCount} người • ${formatTargetSummary(targetOption, customTarget)}`;
+      `Bàn ${isFreeMode ? 'Tự Do' : `${playerCount} người`} • ${formatTargetSummary(targetOption, customTarget)}`;
     const saved = await saveTableSetup({
       id: editingSetupId ?? undefined,
       name: resolvedName,
+      gameType: currentGameType,
       playerCount,
       playerNames: names,
       rankPoints,
@@ -242,12 +292,16 @@ export function SetupScreen() {
       penaltyRules,
       preventNegativeScore,
       showRoundDelta,
+      usePenaltyRules,
+      winCondition,
+      highlightMode,
     });
     setEditingSetupId(saved.id);
     setSetupName(saved.name);
     setSelectedSetupId(saved.id);
     setSavedFeedback(true);
     setTimeout(() => setSavedFeedback(false), 2000);
+    showToast(isEditing ? 'Đã cập nhật thiết lập!' : 'Đã lưu thiết lập mới!');
   };
 
   const handleStart = () => {
@@ -256,9 +310,12 @@ export function SetupScreen() {
       names.slice(0, playerCount),
       rankPoints,
       resolveTargetScore(),
-      penaltyRules,
+      usePenaltyRules ? penaltyRules : [],
       preventNegativeScore,
       showRoundDelta,
+      currentGameType,
+      winCondition,
+      highlightMode,
     );
   };
 
@@ -283,7 +340,13 @@ export function SetupScreen() {
         <ScrollView contentContainerStyle={styles.container}>
           <ScreenHeader backLabel="Trang chủ" onBack={goHome} />
 
-          <Text style={styles.title}>Thiết Lập Bàn Chơi.</Text>
+          <Text style={styles.title}>
+            {customGameDef
+              ? `Thiết Lập ${customGameDef.name}.`
+              : isFreeMode
+                ? 'Thiết Lập Bàn Tự Do.'
+                : 'Thiết Lập Bàn Chơi.'}
+          </Text>
           <Text style={styles.listSubtitle}>
             Chạm vào thẻ thiết lập cũ để chơi nhanh, chỉnh sửa hoặc xóa, hoặc tạo
             thiết lập mới.
@@ -298,7 +361,7 @@ export function SetupScreen() {
             </Text>
           </TouchableOpacity>
 
-          {savedSetups.length === 0 ? (
+          {filteredSetups.length === 0 ? (
             <View style={styles.emptyCard}>
               <Text style={styles.emptyIcon}>♠ ♥ ♦ ♣</Text>
               <Text style={styles.emptyTitle}>
@@ -311,16 +374,17 @@ export function SetupScreen() {
             </View>
           ) : (
             <View style={styles.setupList}>
-              {savedSetups.map((setup, idx) => (
+              {filteredSetups.map((setup, idx) => (
                 <SavedSetupCard
                   key={setup.id}
                   setup={setup}
                   backgroundColor={THEME.pastels[idx % THEME.pastels.length]}
                   selected={selectedSetupId === setup.id}
-                  rankSummary={formatRankSummary(
-                    setup.playerCount,
-                    setup.rankPoints,
-                  )}
+                  rankSummary={
+                    isFreeMode
+                      ? 'Nhập điểm +/- trực tiếp'
+                      : formatRankSummary(setup.playerCount, setup.rankPoints)
+                  }
                   targetSummary={formatTargetSummary(
                     setup.targetOption,
                     setup.customTarget,
@@ -360,12 +424,28 @@ export function SetupScreen() {
       >
       <ScreenHeader
         backLabel="Danh sách"
-        onBack={() => setViewMode('list')}
+        onBack={() => setViewMode('form')}
+        rightLabel="⚙️ Cài đặt luật"
+        onRightPress={openSettings}
       />
 
-      <Text style={styles.title}>
-        {editingSetupId ? 'Chỉnh Sửa Thiết Lập.' : 'Thêm Thiết Lập Mới.'}
-      </Text>
+      <View style={styles.formTitleRow}>
+        <Text style={[styles.title, { flex: 1 }]}>
+          {editingSetupId ? 'Chỉnh Sửa Thiết Lập.' : 'Thêm Thiết Lập Mới.'}
+        </Text>
+        <TouchableOpacity
+          style={styles.topSaveBtn}
+          onPress={handleSaveSetup}
+        >
+          <Text style={styles.topSaveBtnText}>
+            {savedFeedback
+              ? '✓ Đã lưu'
+              : editingSetupId
+                ? 'Lưu thay đổi'
+                : 'Lưu thiết lập'}
+          </Text>
+        </TouchableOpacity>
+      </View>
 
       <Text style={styles.sectionLabel}>Tên thiết lập (tùy chọn)</Text>
       <TextInput
@@ -425,52 +505,66 @@ export function SetupScreen() {
         ))}
       </View>
 
-      {/* 3. Dropdown Điểm thứ hạng */}
-      <Text style={styles.sectionLabel}>3. Điểm thứ hạng</Text>
-      <TouchableOpacity
-        style={styles.dropdownTrigger}
-        onPress={() => setOpenRankDropdown((v) => !v)}
-      >
-        <Text style={styles.dropdownValue} numberOfLines={1}>
-          {rankSummary}
-        </Text>
-        <Text style={styles.dropdownArrow}>{openRankDropdown ? '▲' : '▼'}</Text>
-      </TouchableOpacity>
+      {/* 3. Dropdown Điểm thứ hạng (chỉ hiện với Tiến Lên) */}
+      {!isFreeMode && (
+        <>
+          <Text style={styles.sectionLabel}>3. Điểm thứ hạng</Text>
+          <TouchableOpacity
+            style={styles.dropdownTrigger}
+            onPress={() => setOpenRankDropdown((v) => !v)}
+          >
+            <Text style={styles.dropdownValue} numberOfLines={1}>
+              {rankSummary}
+            </Text>
+            <Text style={styles.dropdownArrow}>
+              {openRankDropdown ? '▲' : '▼'}
+            </Text>
+          </TouchableOpacity>
 
-      {openRankDropdown && (
-        <View style={styles.dropdownBody}>
-          <View style={styles.row}>
-            {Array.from({ length: playerCount }).map((_, idx) => {
-              const rank = idx + 1;
-              const label =
-                rank === playerCount
-                  ? 'Bét'
-                  : RANK_LABELS[rank] ?? `Hạng ${rank}`;
-              return (
-                <View
-                  key={rank}
-                  style={[
-                    styles.rankBox,
-                    { backgroundColor: THEME.pastels[idx % THEME.pastels.length] },
-                  ]}
-                >
-                  <Text style={styles.rankLabel}>{label}</Text>
-                  <TextInput
-                    style={styles.rankInput}
-                    selectTextOnFocus
-                    keyboardType="numbers-and-punctuation"
-                    value={String(rankPoints[rank] ?? 0)}
-                    onChangeText={(val) => handleUpdateRankPoint(rank, val)}
-                  />
-                </View>
-              );
-            })}
-          </View>
-        </View>
+          {openRankDropdown && (
+            <View style={styles.dropdownBody}>
+              <View style={styles.row}>
+                {Array.from({ length: playerCount }).map((_, idx) => {
+                  const rank = idx + 1;
+                  const label =
+                    rank === playerCount
+                      ? 'Bét'
+                      : RANK_LABELS[rank] ?? `Hạng ${rank}`;
+                  return (
+                    <View
+                      key={rank}
+                      style={[
+                        styles.rankBox,
+                        {
+                          backgroundColor:
+                            THEME.pastels[idx % THEME.pastels.length],
+                        },
+                      ]}
+                    >
+                      <Text style={styles.rankLabel}>{label}</Text>
+                      <TextInput
+                        style={styles.rankInput}
+                        selectTextOnFocus
+                        keyboardType="numbers-and-punctuation"
+                        value={String(rankPoints[rank] ?? 0)}
+                        onChangeText={(val) =>
+                          handleUpdateRankPoint(rank, val)
+                        }
+                      />
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+        </>
       )}
 
-      {/* 4. Dropdown Tổng điểm thắng */}
-      <Text style={styles.sectionLabel}>4. Tổng điểm thắng</Text>
+      {/* 4. Dropdown Tổng điểm thắng / thua */}
+      <Text style={styles.sectionLabel}>
+        {isFreeMode ? '3. ' : '4. '}
+        {winCondition === 'lowest_score' ? 'Tổng điểm thua' : 'Tổng điểm thắng'}
+      </Text>
       <TouchableOpacity
         style={styles.dropdownTrigger}
         onPress={() => setOpenTargetDropdown((v) => !v)}
@@ -517,65 +611,186 @@ export function SetupScreen() {
               keyboardType="number-pad"
               value={customTarget}
               onChangeText={setCustomTarget}
-              placeholder="Nhập tổng điểm thắng (VD: 15)"
+              placeholder={
+                winCondition === 'lowest_score'
+                  ? 'Nhập tổng điểm thua (VD: 50)'
+                  : 'Nhập tổng điểm thắng (VD: 15)'
+              }
               placeholderTextColor={THEME.subtle}
             />
           )}
         </View>
       )}
 
-      {/* 5. Dropdown Điểm phạt / Thưởng */}
-      <Text style={styles.sectionLabel}>5. Điểm phạt / Thưởng</Text>
-      <TouchableOpacity
-        style={styles.dropdownTrigger}
-        onPress={() => setOpenPenaltyDropdown((v) => !v)}
-      >
-        <Text style={styles.dropdownValue}>
-          Đang bật {enabledCount}/{penaltyRules.length} luật
-        </Text>
-        <Text style={styles.dropdownArrow}>
-          {openPenaltyDropdown ? '▲' : '▼'}
-        </Text>
-      </TouchableOpacity>
-
-      {openPenaltyDropdown && (
-        <View style={styles.dropdownBody}>
-          <Text style={[styles.penaltySubHint, { marginBottom: 8 }]}>
-            Bật/tắt hoặc sửa nhanh điểm phạt (vào Cài đặt luật để thêm/xóa)
+      {/* Tùy chọn có dùng điểm phạt / thưởng hay không */}
+      <View style={[styles.ruleRow, { marginTop: 14 }]}>
+        <Switch
+          value={usePenaltyRules}
+          onValueChange={setUsePenaltyRules}
+          trackColor={{ false: '#D4D4D8', true: THEME.sage }}
+          thumbColor={THEME.surface}
+        />
+        <View style={styles.ruleInfo}>
+          <Text style={styles.ruleLabel}>Sử dụng điểm phạt / thưởng</Text>
+          <Text style={styles.ruleSub}>
+            Tắt nếu bàn chơi chỉ tính điểm ván cơ bản
           </Text>
-
-          {penaltyRules.map((rule) => (
-            <View key={rule.id} style={styles.ruleRow}>
-              <Switch
-                value={rule.enabled}
-                onValueChange={(val) => handleToggleRule(rule.id, val)}
-                trackColor={{ false: '#D4D4D8', true: THEME.sage }}
-                thumbColor={THEME.surface}
-              />
-              <View style={styles.ruleInfo}>
-                <Text
-                  style={[
-                    styles.ruleLabel,
-                    !rule.enabled && styles.ruleDisabled,
-                  ]}
-                >
-                  {rule.label}
-                </Text>
-                <Text style={styles.ruleSub}>
-                  {MODE_DESCRIPTIONS[rule.mode]}
-                </Text>
-              </View>
-              <TextInput
-                style={styles.rulePointInput}
-                editable={true}
-                selectTextOnFocus
-                keyboardType="numbers-and-punctuation"
-                value={String(rule.points)}
-                onChangeText={(val) => handleUpdateRulePoints(rule.id, val)}
-              />
-            </View>
-          ))}
         </View>
+      </View>
+
+      {/* 5. Dropdown Điểm phạt / Thưởng (chỉ hiện khi bật) */}
+      {usePenaltyRules && (
+        <>
+          <Text style={styles.sectionLabel}>
+            {isFreeMode ? '4. Điểm phạt / Thưởng' : '5. Điểm phạt / Thưởng'}
+          </Text>
+          <TouchableOpacity
+            style={styles.dropdownTrigger}
+            onPress={() => setOpenPenaltyDropdown((v) => !v)}
+          >
+            <Text style={styles.dropdownValue}>
+              Đang bật {enabledCount}/{penaltyRules.length} luật
+            </Text>
+            <Text style={styles.dropdownArrow}>
+              {openPenaltyDropdown ? '▲' : '▼'}
+            </Text>
+          </TouchableOpacity>
+
+          {openPenaltyDropdown && (
+            <View style={styles.dropdownBody}>
+              <View style={styles.penaltyHeaderRow}>
+                <Text style={[styles.penaltySubHint, { flex: 1 }]}>
+                  Bật/tắt hoặc sửa nhanh điểm phạt
+                </Text>
+                <TouchableOpacity
+                  style={styles.addBadgeBtn}
+                  onPress={openSettings}
+                >
+                  <Text style={styles.addLink}>+ Thêm / Sửa luật</Text>
+                </TouchableOpacity>
+              </View>
+
+              {penaltyRules.map((rule) => (
+                <View key={rule.id} style={styles.ruleRow}>
+                  <Switch
+                    value={rule.enabled}
+                    onValueChange={(val) => handleToggleRule(rule.id, val)}
+                    trackColor={{ false: '#D4D4D8', true: THEME.sage }}
+                    thumbColor={THEME.surface}
+                  />
+                  <View style={styles.ruleInfo}>
+                    <Text
+                      style={[
+                        styles.ruleLabel,
+                        !rule.enabled && styles.ruleDisabled,
+                      ]}
+                    >
+                      {rule.label}
+                    </Text>
+                    <Text style={styles.ruleSub}>
+                      {MODE_DESCRIPTIONS[rule.mode]}
+                    </Text>
+                  </View>
+                  <TextInput
+                    style={styles.rulePointInput}
+                    editable={true}
+                    selectTextOnFocus
+                    keyboardType="numbers-and-punctuation"
+                    value={String(rule.points)}
+                    onChangeText={(val) => handleUpdateRulePoints(rule.id, val)}
+                  />
+                </View>
+              ))}
+            </View>
+          )}
+        </>
+      )}
+
+      {/* Cách thắng & Khung Xanh/Đỏ (cho Tự Do / Game tự tạo) */}
+      {(isFreeMode || customGameDef) && (
+        <>
+          <Text style={styles.sectionLabel}>Cách thắng chung cuộc</Text>
+          <View style={styles.row}>
+            <TouchableOpacity
+              style={[
+                styles.chip,
+                winCondition === 'highest_score' && {
+                  backgroundColor: THEME.sage,
+                },
+              ]}
+              onPress={() => setWinCondition('highest_score')}
+            >
+              <Text
+                style={[
+                  styles.chipText,
+                  winCondition === 'highest_score' && styles.chipTextActive,
+                ]}
+              >
+                Cao điểm thắng
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.chip,
+                winCondition === 'lowest_score' && {
+                  backgroundColor: THEME.slateBlue,
+                },
+              ]}
+              onPress={() => setWinCondition('lowest_score')}
+            >
+              <Text
+                style={[
+                  styles.chipText,
+                  winCondition === 'lowest_score' && styles.chipTextActive,
+                ]}
+              >
+                Nhỏ điểm thắng
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          <Text style={styles.sectionLabel}>Khung Xanh / Đỏ mỗi ván</Text>
+          <View style={styles.row}>
+            <TouchableOpacity
+              style={[
+                styles.chip,
+                highlightMode === 'highest_green_lowest_red' && {
+                  backgroundColor: THEME.sage,
+                },
+              ]}
+              onPress={() => setHighlightMode('highest_green_lowest_red')}
+            >
+              <Text
+                style={[
+                  styles.chipText,
+                  highlightMode === 'highest_green_lowest_red' &&
+                    styles.chipTextActive,
+                ]}
+              >
+                Cao Xanh • Thấp Đỏ
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.chip,
+                highlightMode === 'lowest_green_highest_red' && {
+                  backgroundColor: THEME.slateBlue,
+                },
+              ]}
+              onPress={() => setHighlightMode('lowest_green_highest_red')}
+            >
+              <Text
+                style={[
+                  styles.chipText,
+                  highlightMode === 'lowest_green_highest_red' &&
+                    styles.chipTextActive,
+                ]}
+              >
+                Nhỏ (0) Xanh • Cao Đỏ
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </>
       )}
 
       {/* Tùy chọn không bị âm điểm */}
@@ -689,6 +904,25 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     color: THEME.ink,
     marginBottom: 4,
+  },
+  formTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginBottom: 4,
+  },
+  topSaveBtn: {
+    backgroundColor: THEME.cream,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    ...BRUTAL_BUTTON,
+  },
+  topSaveBtnText: {
+    color: THEME.ink,
+    fontSize: 12,
+    fontWeight: '800',
   },
   sectionLabel: {
     fontSize: 14,
