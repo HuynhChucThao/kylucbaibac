@@ -12,6 +12,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import { ConfirmModal, ConfirmVariant, ScoreCell } from '../components';
 import { useGameStore } from '../store/useGameStore';
 import { PenaltyRule, RANK_LABELS, Round, RoundEvent } from '../types/game';
@@ -24,6 +25,7 @@ interface TableRow {
 }
 
 export function GameBoardScreen() {
+  const router = useRouter();
   const {
     players,
     rounds,
@@ -38,6 +40,8 @@ export function GameBoardScreen() {
     preventNegativeScore,
     showRoundDelta: initialShowRoundDelta,
     isFinished,
+    reviewingBoard,
+    viewingHistory,
     winnerId,
     recordRound,
     recordDirectRound,
@@ -145,6 +149,12 @@ export function GameBoardScreen() {
       };
     });
   }, [players, rounds, preventNegativeScore]);
+
+  useEffect(() => {
+    if (isFinished && !reviewingBoard) {
+      router.replace('/summary');
+    }
+  }, [isFinished, reviewingBoard, router]);
 
   useEffect(() => {
     if (tableRows.length > 0 && !editingRoundId) {
@@ -458,10 +468,22 @@ export function GameBoardScreen() {
   };
 
   const handleBackToSetupPress = () => {
+    if (viewingHistory || isFinished) {
+      closeBoardReview();
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace('/summary');
+      }
+      return;
+    }
     if (rounds.length > 0 && !isFinished) {
       setConfirmLeaveToSetup(true);
+    } else if (router.canGoBack()) {
+      router.back();
     } else {
       resetGame();
+      router.replace('/');
     }
   };
 
@@ -474,17 +496,17 @@ export function GameBoardScreen() {
       activeRule.mode === 'toi_trang' ||
       activeRule.mode === 'toi_trang_all_lose'
     ) {
-      return `⚡ ${activeRule.label}: Chạm người HƯỞNG Tới trắng`;
+      return `⚡ ${activeRule.label}: Chạm người hưởng Tới trắng`;
     }
     if (activeRule.mode === 'rotten') {
-      return `⚡ ${activeRule.label}: Chạm người BỊ thối`;
+      return `⚡ ${activeRule.label}: Chạm người bị thối`;
     }
     if (activeRule.mode === 'solo') {
       return `⚡ ${activeRule.label}: Chạm người áp dụng`;
     }
     return penaltyPicks.length === 0
-      ? `⚡ ${activeRule.label}: Chạm người BỊ chặt`
-      : `👉 Chạm người ĐƯỢC hưởng`;
+      ? `⚡ ${activeRule.label}: Chạm người bị chặt`
+      : `👉 Chạm người được hưởng`;
   };
 
   const getCardSubLabel = (playerId: string): string => {
@@ -594,6 +616,11 @@ export function GameBoardScreen() {
               setConfirmLeaveToSetup(false);
               await saveAndExitGame();
               showToast('Đã lưu bàn vào Chơi tiếp!');
+              if (router.canDismiss()) {
+                router.dismissAll();
+              } else {
+                router.replace('/');
+              }
             },
             cancelText: 'Ở lại',
             confirmText: 'Thoát không lưu',
@@ -602,6 +629,7 @@ export function GameBoardScreen() {
             onConfirm: () => {
               setConfirmLeaveToSetup(false);
               resetGame();
+              router.back();
             },
           }
           : null;
@@ -709,7 +737,7 @@ export function GameBoardScreen() {
                 onPress={handleBackToSetupPress}
                 accessibilityLabel="Quay lại thiết lập"
               >
-                <Ionicons name="arrow-back" size={16} color={THEME.ink} />
+                <Ionicons name="chevron-back" size={20} color={THEME.ink} />
               </TouchableOpacity>
               <View style={styles.topBadge}>
                 <Text style={styles.topBadgeText}>
@@ -732,7 +760,7 @@ export function GameBoardScreen() {
                 onPress={handleBackToSetupPress}
                 accessibilityLabel="Quay lại thiết lập"
               >
-                <Ionicons name="arrow-back" size={16} color={THEME.ink} />
+                <Ionicons name="chevron-back" size={20} color={THEME.ink} />
               </TouchableOpacity>
               <View style={styles.topBadge}>
                 <Text style={styles.topBadgeText}>
@@ -786,7 +814,6 @@ export function GameBoardScreen() {
                     styles.headerName,
                     isWinnerCol && styles.winnerHeaderName,
                   ]}
-                  numberOfLines={isWinnerCol ? 2 : 1}
                 >
                   {isWinnerCol ? `🏆 ${p.displayName}` : p.displayName}
                 </Text>
@@ -882,7 +909,14 @@ export function GameBoardScreen() {
               <View style={styles.finishBanner}>
                 <TouchableOpacity
                   style={styles.continueBtn}
-                  onPress={closeBoardReview}
+                  onPress={() => {
+                    closeBoardReview();
+                    if (router.canGoBack()) {
+                      router.back();
+                    } else {
+                      router.replace('/summary');
+                    }
+                  }}
                 >
                   <Text style={styles.continueText}>🏆 Xem trang tổng kết →</Text>
                 </TouchableOpacity>
@@ -1060,7 +1094,7 @@ export function GameBoardScreen() {
                         { backgroundColor: pastel },
                       ]}
                     >
-                      <Text style={styles.tapName} numberOfLines={1}>
+                      <Text style={styles.tapName}>
                         {p.displayName}
                       </Text>
                       <TextInput
@@ -1105,7 +1139,7 @@ export function GameBoardScreen() {
                     ]}
                     onPress={() => handleTapPlayer(p.id)}
                   >
-                    <Text style={styles.tapName} numberOfLines={1}>
+                    <Text style={styles.tapName}>
                       {p.displayName}
                     </Text>
                     <Text
@@ -1256,11 +1290,11 @@ const styles = StyleSheet.create({
   },
   backIconBtn: {
     backgroundColor: THEME.surface,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: THEME.ink,
     borderRadius: 999,
-    width: 30,
-    height: 28,
+    width: 36,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1368,7 +1402,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.ink,
     paddingVertical: 8,
     paddingHorizontal: 6,
-    alignItems: 'center',
+    alignItems: 'stretch',
     gap: 4,
   },
   roundCol: {
@@ -1407,8 +1441,9 @@ const styles = StyleSheet.create({
   },
   headerName: {
     color: THEME.ink,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '800',
+    textAlign: 'center',
   },
   tableBody: {
     paddingHorizontal: 6,
@@ -1953,6 +1988,7 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     paddingHorizontal: 6,
     alignItems: 'center',
+    justifyContent: 'center',
     ...BRUTAL_BUTTON,
   },
   tapChipGrid: {
@@ -1967,6 +2003,7 @@ const styles = StyleSheet.create({
     color: THEME.ink,
     fontSize: 13,
     fontWeight: '800',
+    textAlign: 'center',
   },
   tapRank: {
     color: THEME.slateBlue,

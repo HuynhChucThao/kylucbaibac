@@ -8,6 +8,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import { ConfirmModal } from '../components';
 import { useGameStore } from '../store/useGameStore';
 import { BRUTAL_BORDER, BRUTAL_BUTTON, THEME } from '../theme/neoBrutal';
@@ -24,6 +25,7 @@ interface AwardCardItem {
 }
 
 export function FinishSummaryScreen() {
+  const router = useRouter();
   const { width: winWidth, height: winHeight } = useWindowDimensions();
   const isLandscape = winWidth > winHeight && winWidth >= 560;
 
@@ -221,17 +223,39 @@ export function FinishSummaryScreen() {
     <View style={[styles.screen, isLandscape && styles.screenLandscape]}>
       {/* Top Navigation */}
       <View style={styles.topBar}>
-        <TouchableOpacity
-          style={styles.backBtn}
-          onPress={openBoardReview}
-          accessibilityLabel="Xem lại bảng điểm"
-        >
-          <Ionicons name="arrow-back" size={16} color={THEME.ink} />
-          <Text style={styles.backBtnText}>Bảng điểm</Text>
-        </TouchableOpacity>
+        {viewingHistory ? (
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={() => {
+              if (router.canGoBack()) {
+                router.back();
+              } else {
+                exitHistoryGameView();
+                router.replace('/history');
+              }
+            }}
+            accessibilityLabel="Quay lại Lịch sử"
+          >
+            <Ionicons name="chevron-back" size={20} color={THEME.ink} />
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={() => {
+              openBoardReview();
+              router.push('/game');
+            }}
+            accessibilityLabel="Xem lại bảng điểm"
+          >
+            <Ionicons name="chevron-back" size={20} color={THEME.ink} />
+          </TouchableOpacity>
+        )}
+        <Text style={styles.topHeaderTitle} numberOfLines={1}>
+          Tổng Kết Bàn
+        </Text>
         <View style={styles.topPill}>
           <Text style={styles.topPillText}>
-            🏆 KẾT THÚC BÀN • {rounds.length} VÁN
+            🏆 {rounds.length} VÁN
           </Text>
         </View>
       </View>
@@ -263,7 +287,7 @@ export function FinishSummaryScreen() {
                 <Text style={styles.podiumRank}>
                   {medal} #{item.rank}
                 </Text>
-                <Text style={styles.podiumName} numberOfLines={1}>
+                <Text style={styles.podiumName}>
                   {item.player.displayName}
                 </Text>
                 <Text style={styles.podiumScore}>
@@ -329,14 +353,27 @@ export function FinishSummaryScreen() {
               styles.newGameBtn,
               { flexDirection: 'row', justifyContent: 'center', gap: 6 },
             ]}
-            onPress={exitHistoryGameView}
+            onPress={() => {
+              openBoardReview();
+              router.push('/game');
+            }}
           >
-            <Ionicons name="arrow-back" size={16} color={THEME.ink} />
-            <Text style={styles.newGameText}>Quay lại Lịch sử</Text>
+            <Ionicons name="grid-outline" size={16} color={THEME.ink} />
+            <Text style={styles.newGameText}>Xem bảng điểm →</Text>
           </TouchableOpacity>
         ) : (
           <>
-            <TouchableOpacity style={styles.newGameBtn} onPress={resetGame}>
+            <TouchableOpacity
+              style={styles.newGameBtn}
+              onPress={() => {
+                if (router.canGoBack()) {
+                  router.back();
+                } else {
+                  resetGame();
+                  router.replace('/setup');
+                }
+              }}
+            >
               <Text style={styles.newGameText}>Ván mới</Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -394,20 +431,20 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   backBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: THEME.surface,
-    borderWidth: 1.5,
-    borderColor: THEME.ink,
+    width: 38,
+    height: 38,
     borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  backBtnText: {
+  topHeaderTitle: {
+    flex: 1,
+    fontSize: 18,
+    fontWeight: '900',
     color: THEME.ink,
-    fontSize: 12,
-    fontWeight: '800',
   },
   topPill: {
     backgroundColor: THEME.cream,
@@ -490,6 +527,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     marginTop: 2,
+    textAlign: 'center',
   },
   podiumScore: {
     color: THEME.muted,
