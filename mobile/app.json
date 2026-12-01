@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "Tiến Lên Score",
+    "slug": "tienlen",
+    "owner": "chucthaos-team",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "extra": {
+      "eas": {
+        "projectId": "682105f1-b6c8-4430-89e4-be609bda3189"
+      }
+    },
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
+    "plugins": [
+      "expo-status-bar"
+    ]
+  }
+}

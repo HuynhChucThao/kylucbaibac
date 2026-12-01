@@ -1,0 +1,106 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String        @id @default(uuid())
+  email        String        @unique
+  password     String
+  name         String?
+  role         String        @default("USER")
+  isActive     Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  gameSessions GameSession[]
+
+  @@map("users")
+}
+
+enum GameStatus {
+  PLAYING
+  FINISHED
+}
+
+model GameSession {
+  id          String          @id @default(uuid())
+  roomCode    String          @unique
+  title       String?
+  playerCount Int             // 2, 3, or 4
+  ruleConfig  Json            // { rankPoints: { "1": 2, "2": 1, "3": -1, "4": -2 }, events: { ... } }
+  status      GameStatus      @default(PLAYING)
+  hostUserId  String?
+  hostUser    User?           @relation(fields: [hostUserId], references: [id])
+  players     SessionPlayer[]
+  rounds      Round[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@map("game_sessions")
+}
+
+model SessionPlayer {
+  id           String       @id @default(uuid())
+  sessionId    String
+  session      GameSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  displayName  String
+  seatOrder    Int          // 0..3
+  currentScore Int          @default(0)
+  roundEntries RoundEntry[]
+
+  @@map("session_players")
+}
+
+model Round {
+  id          String       @id @default(uuid())
+  sessionId   String
+  session     GameSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  roundNumber Int
+  note        String?
+  entries     RoundEntry[]
+  events      RoundEvent[]
+  createdAt   DateTime     @default(now())
+
+  @@map("rounds")
+}
+
+model RoundEntry {
+  id          String        @id @default(uuid())
+  roundId     String
+  round       Round         @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  playerId    String
+  player      SessionPlayer @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  rank        Int           // 1 = Nhat, 2 = Nhi, 3 = Ba, 4 = Bet
+  rankPoints  Int
+  bonusPoints Int           @default(0)
+  totalDelta  Int
+
+  @@map("round_entries")
+}
+
+enum RoundEventType {
+  CHOP_BLACK_TWO
+  CHOP_RED_TWO
+  ROTTEN_BLACK_TWO
+  ROTTEN_RED_TWO
+  CONG
+  TOI_TRANG
+  CUSTOM
+}
+
+model RoundEvent {
+  id           String         @id @default(uuid())
+  roundId      String
+  round        Round          @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  eventType    RoundEventType
+  fromPlayerId String?
+  toPlayerId   String?
+  points       Int
+  description  String?
+
+  @@map("round_events")
+}

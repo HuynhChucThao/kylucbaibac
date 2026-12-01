@@ -1,0 +1,12 @@
+{
+  "name": "tienlen-app",
+  "private": true,
+  "scripts": {
+    "start": "pnpm --filter tienlen-mobile start",
+    "backend:dev": "pnpm --filter tienlen-backend start:dev",
+    "backend:build": "pnpm --filter tienlen-backend build",
+    "mobile:start": "pnpm --filter tienlen-mobile start",
+    "mobile:web": "pnpm --filter tienlen-mobile web",
+    "mobile:typecheck": "pnpm --filter tienlen-mobile typecheck"
+  }
+}

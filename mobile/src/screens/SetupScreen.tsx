@@ -1,0 +1,816 @@
+import React, { useEffect, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import {
+  DEFAULT_PENALTY_RULES,
+  DEFAULT_RANK_POINTS,
+  PenaltyMode,
+  PenaltyRule,
+  PlayerCount,
+  RANK_LABELS,
+  RankPointsConfig,
+  TargetOption,
+} from '../types/game';
+import { useGameStore } from '../store/useGameStore';
+import { BRUTAL_BORDER, BRUTAL_BUTTON, THEME } from '../theme/neoBrutal';
+
+const TARGET_LABELS: Record<TargetOption, string> = {
+  unlimited: 'Không giới hạn',
+  '50': '50 điểm',
+  '100': '100 điểm',
+  custom: 'Tùy chỉnh',
+};
+
+export function SetupScreen() {
+  const { savedSetup, startGame, saveSetupPreferences, goHome, openSettings } =
+    useGameStore();
+
+  const [playerCount, setPlayerCount] = useState<PlayerCount>(
+    savedSetup?.playerCount ?? 4,
+  );
+  const [names, setNames] = useState<string[]>(
+    savedSetup?.playerNames ?? ['Người 1', 'Người 2', 'Người 3', 'Người 4'],
+  );
+  const [rankPoints, setRankPoints] = useState<RankPointsConfig>(
+    savedSetup?.rankPoints ?? DEFAULT_RANK_POINTS[4],
+  );
+  const [targetOption, setTargetOption] = useState<TargetOption>(
+    savedSetup?.targetOption ?? 'unlimited',
+  );
+  const [customTarget, setCustomTarget] = useState<string>(
+    savedSetup?.customTarget ?? '15',
+  );
+  const [penaltyRules, setPenaltyRules] = useState<PenaltyRule[]>(
+    savedSetup?.penaltyRules?.length
+      ? savedSetup.penaltyRules
+      : DEFAULT_PENALTY_RULES.map((r) => ({ ...r })),
+  );
+  const [preventNegativeScore, setPreventNegativeScore] = useState<boolean>(
+    savedSetup?.preventNegativeScore ?? false,
+  );
+  const [showRoundDelta, setShowRoundDelta] = useState<boolean>(
+    savedSetup?.showRoundDelta ?? false,
+  );
+
+  // Dropdown states for compact UI
+  const [openRankDropdown, setOpenRankDropdown] = useState<boolean>(false);
+  const [openTargetDropdown, setOpenTargetDropdown] = useState<boolean>(false);
+  const [openPenaltyDropdown, setOpenPenaltyDropdown] =
+    useState<boolean>(false);
+
+  const [savedFeedback, setSavedFeedback] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!savedSetup) return;
+    setPlayerCount(savedSetup.playerCount);
+    setNames(savedSetup.playerNames);
+    setRankPoints(savedSetup.rankPoints);
+    setTargetOption(savedSetup.targetOption);
+    setCustomTarget(savedSetup.customTarget);
+    setPreventNegativeScore(savedSetup.preventNegativeScore ?? false);
+    setShowRoundDelta(savedSetup.showRoundDelta ?? false);
+    if (savedSetup.penaltyRules?.length) {
+      setPenaltyRules(savedSetup.penaltyRules);
+    }
+  }, [savedSetup]);
+
+  const handleSelectCount = (count: PlayerCount) => {
+    setPlayerCount(count);
+    setRankPoints({ ...DEFAULT_RANK_POINTS[count] });
+  };
+
+  const handleUpdateRankPoint = (rank: number, raw: string) => {
+    const parsed = parseInt(raw, 10);
+    setRankPoints((prev) => ({
+      ...prev,
+      [rank]: Number.isNaN(parsed) ? 0 : parsed,
+    }));
+  };
+
+  const handleToggleRule = (id: string, enabled: boolean) => {
+    setPenaltyRules((prev) =>
+      prev.map((r) => (r.id === id ? { ...r, enabled } : r)),
+    );
+  };
+
+  const handleUpdateRulePoints = (id: string, raw: string) => {
+    const parsed = parseInt(raw, 10);
+    setPenaltyRules((prev) =>
+      prev.map((r) =>
+        r.id === id ? { ...r, points: Number.isNaN(parsed) ? 0 : parsed } : r,
+      ),
+    );
+  };
+
+  const MODE_DESCRIPTIONS: Record<PenaltyMode, string> = {
+    solo: 'Cộng/trừ 1 người',
+    transfer: 'Chặt (A → B)',
+    rotten: 'Thối (Trừ → Cộng kế Bét)',
+    toi_trang: 'Tới trắng (Đánh tiếp Nhì/Ba)',
+    toi_trang_all_lose: 'Tới trắng (Cả bàn thua hết)',
+  };
+
+  const resolveTargetScore = (): number | null => {
+    if (targetOption === 'unlimited') return null;
+    if (targetOption === 'custom') {
+      const parsed = parseInt(customTarget, 10);
+      return Number.isNaN(parsed) || parsed <= 0 ? 10 : parsed;
+    }
+    return parseInt(targetOption, 10);
+  };
+
+  const handleSaveDefaults = async () => {
+    await saveSetupPreferences({
+      playerCount,
+      playerNames: names,
+      rankPoints,
+      targetOption,
+      customTarget,
+      penaltyRules,
+      preventNegativeScore,
+      showRoundDelta,
+    });
+    setSavedFeedback(true);
+    setTimeout(() => setSavedFeedback(false), 2000);
+  };
+
+  const handleStart = () => {
+    startGame(
+      playerCount,
+      names.slice(0, playerCount),
+      rankPoints,
+      resolveTargetScore(),
+      penaltyRules,
+      preventNegativeScore,
+      showRoundDelta,
+    );
+  };
+
+  const countColors: Record<PlayerCount, string> = {
+    2: THEME.amber,
+    3: THEME.sage,
+    4: THEME.slateBlue,
+  };
+
+  const rankSummary = Array.from({ length: playerCount })
+    .map((_, idx) => {
+      const rank = idx + 1;
+      const lbl = rank === playerCount ? 'Bét' : RANK_LABELS[rank];
+      return `${lbl} ${rankPoints[rank] ?? 0}`;
+    })
+    .join(' / ');
+
+  const targetSummary =
+    targetOption === 'custom'
+      ? `${customTarget || '10'} điểm (Tùy chỉnh)`
+      : TARGET_LABELS[targetOption];
+
+  const enabledCount = penaltyRules.filter((r) => r.enabled).length;
+
+  return (
+    <KeyboardAvoidingView
+      style={styles.keyboardWrap}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 16 : 0}
+    >
+      <ScrollView
+        contentContainerStyle={styles.container}
+        keyboardShouldPersistTaps="handled"
+      >
+      <View style={styles.topNav}>
+        <TouchableOpacity style={styles.backBtn} onPress={goHome}>
+          <Text style={styles.backBtnText}>← Trang chủ</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.settingsNavBtn} onPress={openSettings}>
+          <Text style={styles.backBtnText}>⚙️ Cài đặt luật</Text>
+        </TouchableOpacity>
+      </View>
+
+      <Text style={styles.title}>Thiết Lập Bàn Chơi.</Text>
+
+      <Text style={styles.sectionLabel}>1. Số người chơi</Text>
+      <View style={styles.row}>
+        {([2, 3, 4] as PlayerCount[]).map((count) => {
+          const active = playerCount === count;
+          return (
+            <TouchableOpacity
+              key={count}
+              style={[
+                styles.chip,
+                active && { backgroundColor: countColors[count] },
+              ]}
+              onPress={() => handleSelectCount(count)}
+            >
+              <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                {count} người
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      <Text style={styles.sectionLabel}>2. Người chơi trên bàn</Text>
+      <View style={styles.playerGrid}>
+        {Array.from({ length: playerCount }).map((_, idx) => (
+          <View
+            key={idx}
+            style={[
+              styles.playerCard,
+              { backgroundColor: THEME.pastels[idx % THEME.pastels.length] },
+            ]}
+          >
+            <Text style={styles.playerIcon}>
+              {THEME.playerIcons[idx % THEME.playerIcons.length]}
+            </Text>
+            <TextInput
+              style={styles.playerInput}
+              value={names[idx]}
+              onChangeText={(text) => {
+                const next = [...names];
+                next[idx] = text;
+                setNames(next);
+              }}
+              placeholder={`Người ${idx + 1}`}
+              placeholderTextColor={THEME.subtle}
+            />
+          </View>
+        ))}
+      </View>
+
+      {/* 3. Dropdown Điểm thứ hạng */}
+      <Text style={styles.sectionLabel}>3. Điểm thứ hạng</Text>
+      <TouchableOpacity
+        style={styles.dropdownTrigger}
+        onPress={() => setOpenRankDropdown((v) => !v)}
+      >
+        <Text style={styles.dropdownValue} numberOfLines={1}>
+          {rankSummary}
+        </Text>
+        <Text style={styles.dropdownArrow}>{openRankDropdown ? '▲' : '▼'}</Text>
+      </TouchableOpacity>
+
+      {openRankDropdown && (
+        <View style={styles.dropdownBody}>
+          <View style={styles.row}>
+            {Array.from({ length: playerCount }).map((_, idx) => {
+              const rank = idx + 1;
+              const label =
+                rank === playerCount
+                  ? 'Bét'
+                  : RANK_LABELS[rank] ?? `Hạng ${rank}`;
+              return (
+                <View
+                  key={rank}
+                  style={[
+                    styles.rankBox,
+                    { backgroundColor: THEME.pastels[idx % THEME.pastels.length] },
+                  ]}
+                >
+                  <Text style={styles.rankLabel}>{label}</Text>
+                  <TextInput
+                    style={styles.rankInput}
+                    selectTextOnFocus
+                    keyboardType="numbers-and-punctuation"
+                    value={String(rankPoints[rank] ?? 0)}
+                    onChangeText={(val) => handleUpdateRankPoint(rank, val)}
+                  />
+                </View>
+              );
+            })}
+          </View>
+        </View>
+      )}
+
+      {/* 4. Dropdown Tổng điểm thắng */}
+      <Text style={styles.sectionLabel}>4. Tổng điểm thắng</Text>
+      <TouchableOpacity
+        style={styles.dropdownTrigger}
+        onPress={() => setOpenTargetDropdown((v) => !v)}
+      >
+        <Text style={styles.dropdownValue}>{targetSummary}</Text>
+        <Text style={styles.dropdownArrow}>
+          {openTargetDropdown ? '▲' : '▼'}
+        </Text>
+      </TouchableOpacity>
+
+      {openTargetDropdown && (
+        <View style={styles.dropdownMenu}>
+          {(Object.keys(TARGET_LABELS) as TargetOption[]).map(
+            (opt) => {
+              const active = targetOption === opt;
+              return (
+                <TouchableOpacity
+                  key={opt}
+                  style={[
+                    styles.dropdownItem,
+                    active && styles.dropdownItemActive,
+                  ]}
+                  onPress={() => {
+                    setTargetOption(opt);
+                    if (opt !== 'custom') setOpenTargetDropdown(false);
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.dropdownItemText,
+                      active && styles.dropdownItemTextActive,
+                    ]}
+                  >
+                    {TARGET_LABELS[opt]}
+                  </Text>
+                  {active && <Text style={styles.checkMark}>✓</Text>}
+                </TouchableOpacity>
+              );
+            },
+          )}
+          {targetOption === 'custom' && (
+            <TextInput
+              style={[styles.input, { marginTop: 8, marginBottom: 0 }]}
+              keyboardType="number-pad"
+              value={customTarget}
+              onChangeText={setCustomTarget}
+              placeholder="Nhập tổng điểm thắng (VD: 15)"
+              placeholderTextColor={THEME.subtle}
+            />
+          )}
+        </View>
+      )}
+
+      {/* 5. Dropdown Điểm phạt / Thưởng */}
+      <Text style={styles.sectionLabel}>5. Điểm phạt / Thưởng</Text>
+      <TouchableOpacity
+        style={styles.dropdownTrigger}
+        onPress={() => setOpenPenaltyDropdown((v) => !v)}
+      >
+        <Text style={styles.dropdownValue}>
+          Đang bật {enabledCount}/{penaltyRules.length} luật
+        </Text>
+        <Text style={styles.dropdownArrow}>
+          {openPenaltyDropdown ? '▲' : '▼'}
+        </Text>
+      </TouchableOpacity>
+
+      {openPenaltyDropdown && (
+        <View style={styles.dropdownBody}>
+          <Text style={[styles.penaltySubHint, { marginBottom: 8 }]}>
+            Bật/tắt hoặc sửa nhanh điểm phạt (vào Cài đặt luật để thêm/xóa)
+          </Text>
+
+          {penaltyRules.map((rule) => (
+            <View key={rule.id} style={styles.ruleRow}>
+              <Switch
+                value={rule.enabled}
+                onValueChange={(val) => handleToggleRule(rule.id, val)}
+                trackColor={{ false: '#D4D4D8', true: THEME.sage }}
+                thumbColor={THEME.surface}
+              />
+              <View style={styles.ruleInfo}>
+                <Text
+                  style={[
+                    styles.ruleLabel,
+                    !rule.enabled && styles.ruleDisabled,
+                  ]}
+                >
+                  {rule.label}
+                </Text>
+                <Text style={styles.ruleSub}>
+                  {MODE_DESCRIPTIONS[rule.mode]}
+                </Text>
+              </View>
+              <TextInput
+                style={styles.rulePointInput}
+                editable={true}
+                selectTextOnFocus
+                keyboardType="numbers-and-punctuation"
+                value={String(rule.points)}
+                onChangeText={(val) => handleUpdateRulePoints(rule.id, val)}
+              />
+            </View>
+          ))}
+        </View>
+      )}
+
+      {/* Tùy chọn không bị âm điểm */}
+      <View style={[styles.ruleRow, { marginTop: 14 }]}>
+        <Switch
+          value={preventNegativeScore}
+          onValueChange={setPreventNegativeScore}
+          trackColor={{ false: '#D4D4D8', true: THEME.sage }}
+          thumbColor={THEME.surface}
+        />
+        <View style={styles.ruleInfo}>
+          <Text style={styles.ruleLabel}>Không để điểm âm</Text>
+          <Text style={styles.ruleSub}>
+            Nếu điểm hiện tại không đủ trừ, giữ tối thiểu ở mức 0
+          </Text>
+        </View>
+      </View>
+
+      {/* Tùy chọn hiển thị biến động từng ván */}
+      <View style={[styles.ruleRow, { marginTop: 6 }]}>
+        <Switch
+          value={showRoundDelta}
+          onValueChange={setShowRoundDelta}
+          trackColor={{ false: '#D4D4D8', true: THEME.sage }}
+          thumbColor={THEME.surface}
+        />
+        <View style={styles.ruleInfo}>
+          <Text style={styles.ruleLabel}>Hiện điểm biến động từng ván</Text>
+          <Text style={styles.ruleSub}>
+            Tắt để bảng tối giản, chỉ hiện tổng điểm và ___
+          </Text>
+        </View>
+      </View>
+
+      {/* Bottom Action Buttons */}
+      <View style={styles.footerActions}>
+        <TouchableOpacity
+          style={styles.saveDefaultBtn}
+          onPress={handleSaveDefaults}
+        >
+          <Text style={styles.saveDefaultText}>
+            {savedFeedback ? '✓ Đã lưu' : 'Lưu mặc định'}
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity style={styles.startButton} onPress={handleStart}>
+          <Text style={styles.startButtonText}>Bắt đầu bàn chơi →</Text>
+        </TouchableOpacity>
+      </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  keyboardWrap: {
+    flex: 1,
+    backgroundColor: THEME.bg,
+  },
+  container: {
+    padding: 20,
+    paddingTop: 46,
+    paddingBottom: 120,
+    backgroundColor: THEME.bg,
+    flexGrow: 1,
+  },
+  topNav: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  backBtn: {
+    backgroundColor: THEME.surface,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    ...BRUTAL_BUTTON,
+  },
+  settingsNavBtn: {
+    backgroundColor: THEME.cream,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    ...BRUTAL_BUTTON,
+  },
+  backBtnText: {
+    color: THEME.ink,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  heroPill: {
+    backgroundColor: THEME.badgeBg,
+    borderWidth: 1.5,
+    borderColor: THEME.ink,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  heroPillText: {
+    color: THEME.ink,
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  title: {
+    fontSize: 26,
+    fontWeight: '900',
+    color: THEME.ink,
+    marginBottom: 4,
+  },
+  sectionLabel: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: THEME.ink,
+    marginTop: 14,
+    marginBottom: 6,
+  },
+  row: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  chip: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: THEME.surface,
+    alignItems: 'center',
+    ...BRUTAL_BUTTON,
+  },
+  chipText: {
+    color: THEME.ink,
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  chipTextActive: {
+    color: THEME.surface,
+  },
+  playerGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  playerCard: {
+    width: '48%',
+    borderRadius: 14,
+    padding: 10,
+    alignItems: 'center',
+    ...BRUTAL_BORDER,
+  },
+  playerIcon: {
+    fontSize: 22,
+    marginBottom: 4,
+  },
+  playerInput: {
+    backgroundColor: THEME.surface,
+    color: THEME.ink,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    borderColor: THEME.ink,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    width: '100%',
+    textAlign: 'center',
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  dropdownTrigger: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: THEME.surface,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    ...BRUTAL_BUTTON,
+  },
+  dropdownValue: {
+    color: THEME.ink,
+    fontSize: 14,
+    fontWeight: '700',
+    flex: 1,
+    marginRight: 8,
+  },
+  dropdownArrow: {
+    color: THEME.ink,
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  dropdownBody: {
+    marginTop: 8,
+    backgroundColor: THEME.surfaceAlt,
+    borderRadius: 14,
+    padding: 10,
+    ...BRUTAL_BORDER,
+  },
+  dropdownMenu: {
+    marginTop: 8,
+    backgroundColor: THEME.surface,
+    borderRadius: 14,
+    padding: 8,
+    ...BRUTAL_BORDER,
+  },
+  dropdownItem: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+  },
+  dropdownItemActive: {
+    backgroundColor: THEME.cream,
+  },
+  dropdownItemText: {
+    color: THEME.ink,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  dropdownItemTextActive: {
+    fontWeight: '800',
+  },
+  checkMark: {
+    color: THEME.sage,
+    fontWeight: '900',
+    fontSize: 15,
+  },
+  rankBox: {
+    flex: 1,
+    borderRadius: 10,
+    padding: 8,
+    alignItems: 'center',
+    ...BRUTAL_BORDER,
+  },
+  rankLabel: {
+    color: THEME.ink,
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  rankInput: {
+    backgroundColor: THEME.surface,
+    color: THEME.ink,
+    borderWidth: 1.5,
+    borderColor: THEME.ink,
+    borderRadius: 8,
+    fontSize: 16,
+    fontWeight: '800',
+    textAlign: 'center',
+    width: '100%',
+    paddingVertical: 4,
+  },
+  penaltyHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  penaltySubHint: {
+    color: THEME.muted,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  addBadgeBtn: {
+    backgroundColor: THEME.cream,
+    borderWidth: 1.5,
+    borderColor: THEME.ink,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  addLink: {
+    color: THEME.ink,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  input: {
+    backgroundColor: THEME.surface,
+    color: THEME.ink,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 8,
+    fontSize: 14,
+    fontWeight: '600',
+    ...BRUTAL_BORDER,
+  },
+  addRuleBox: {
+    backgroundColor: THEME.cream,
+    borderRadius: 12,
+    padding: 10,
+    marginBottom: 10,
+    ...BRUTAL_BORDER,
+  },
+  modeChip: {
+    backgroundColor: THEME.surface,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    justifyContent: 'center',
+    ...BRUTAL_BORDER,
+  },
+  modeChipText: {
+    color: THEME.ink,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  saveRuleBtn: {
+    marginTop: 8,
+    backgroundColor: THEME.amber,
+    paddingVertical: 9,
+    borderRadius: 10,
+    alignItems: 'center',
+    ...BRUTAL_BUTTON,
+  },
+  saveRuleText: {
+    color: THEME.ink,
+    fontWeight: '800',
+  },
+  ruleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: THEME.surface,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 6,
+    gap: 8,
+    ...BRUTAL_BORDER,
+  },
+  ruleInfo: {
+    flex: 1,
+  },
+  modePillBtn: {
+    alignSelf: 'flex-start',
+    backgroundColor: THEME.cream,
+    borderWidth: 1,
+    borderColor: THEME.ink,
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    marginTop: 3,
+  },
+  modePillText: {
+    color: THEME.ink,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  ruleLabel: {
+    color: THEME.ink,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  ruleSub: {
+    color: THEME.muted,
+    fontSize: 11,
+  },
+  ruleDisabled: {
+    opacity: 0.4,
+  },
+  rulePointInput: {
+    backgroundColor: THEME.bg,
+    color: THEME.ink,
+    borderWidth: 1.5,
+    borderColor: THEME.ink,
+    borderRadius: 8,
+    width: 48,
+    paddingVertical: 4,
+    textAlign: 'center',
+    fontWeight: '800',
+    fontSize: 14,
+  },
+  deleteRuleBtn: {
+    backgroundColor: THEME.loseBg,
+    borderWidth: 1.5,
+    borderColor: THEME.ink,
+    borderRadius: 8,
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteRuleText: {
+    color: THEME.loseText,
+    fontWeight: '900',
+    fontSize: 12,
+  },
+  footerActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 22,
+  },
+  saveDefaultBtn: {
+    flex: 1,
+    backgroundColor: THEME.cream,
+    paddingVertical: 15,
+    borderRadius: 14,
+    alignItems: 'center',
+    ...BRUTAL_BUTTON,
+  },
+  saveDefaultText: {
+    color: THEME.ink,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  startButton: {
+    flex: 1.5,
+    backgroundColor: THEME.sage,
+    paddingVertical: 15,
+    borderRadius: 14,
+    alignItems: 'center',
+    ...BRUTAL_BUTTON,
+  },
+  startButtonText: {
+    color: THEME.surface,
+    fontSize: 15,
+    fontWeight: '800',
+  },
+});
