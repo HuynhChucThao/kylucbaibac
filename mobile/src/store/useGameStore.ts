@@ -527,10 +527,30 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   deleteCustomGame: async (id) => {
-    const nextGames = get().customGames.filter((g) => g.id !== id);
-    set({ customGames: nextGames });
+    const s = get();
+    const nextGames = s.customGames.filter((g) => g.id !== id);
+    const nextSetups = s.savedSetups.filter((st) => st.gameType !== id);
+    const nextInProgress = s.savedInProgressGames.filter(
+      (g) => g.gameType !== id,
+    );
+    set({
+      customGames: nextGames,
+      savedSetups: nextSetups,
+      savedSetup: nextSetups[0] ?? null,
+      savedInProgressGames: nextInProgress,
+    });
     try {
-      await AsyncStorage.setItem(CUSTOM_GAMES_KEY, JSON.stringify(nextGames));
+      await Promise.all([
+        AsyncStorage.setItem(CUSTOM_GAMES_KEY, JSON.stringify(nextGames)),
+        AsyncStorage.setItem(
+          SAVED_SETUPS_STORAGE_KEY,
+          JSON.stringify(nextSetups),
+        ),
+        AsyncStorage.setItem(
+          IN_PROGRESS_GAMES_KEY,
+          JSON.stringify(nextInProgress),
+        ),
+      ]);
     } catch {
       // Ignore storage write errors
     }
@@ -583,15 +603,18 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   recordRound: (rankedPlayerIds, events = []) => {
     const {
+      sessionId,
       players,
       rounds,
       rankPoints,
       targetScore,
       preventNegativeScore,
       winCondition,
+      savedInProgressGames,
       isFinished,
+      viewingHistory,
     } = get();
-    if (isFinished) return;
+    if (isFinished || viewingHistory) return;
 
     const nextNumber = rounds.length + 1;
     const entries = buildRoundEntries(
@@ -609,28 +632,41 @@ export const useGameStore = create<GameState>((set, get) => ({
       createdAt: new Date().toISOString(),
     };
 
-    set(
-      recalculateBoardState(
-        players,
-        [...rounds, newRound],
-        targetScore,
-        preventNegativeScore,
-        winCondition,
-      ),
+    const nextState = recalculateBoardState(
+      players,
+      [...rounds, newRound],
+      targetScore,
+      preventNegativeScore,
+      winCondition,
     );
+    if (nextState.isFinished && sessionId) {
+      const nextInProgress = savedInProgressGames.filter(
+        (g) => g.id !== sessionId,
+      );
+      set({ ...nextState, savedInProgressGames: nextInProgress });
+      AsyncStorage.setItem(
+        IN_PROGRESS_GAMES_KEY,
+        JSON.stringify(nextInProgress),
+      ).catch(() => {});
+      return;
+    }
+    set(nextState);
   },
 
   recordDirectRound: (pointsByPlayer, events = []) => {
     const {
+      sessionId,
       players,
       rounds,
       targetScore,
       preventNegativeScore,
       winCondition,
       highlightMode,
+      savedInProgressGames,
       isFinished,
+      viewingHistory,
     } = get();
-    if (isFinished) return;
+    if (isFinished || viewingHistory) return;
 
     const nextNumber = rounds.length + 1;
     const entries = buildDirectRoundEntries(
@@ -648,26 +684,40 @@ export const useGameStore = create<GameState>((set, get) => ({
       createdAt: new Date().toISOString(),
     };
 
-    set(
-      recalculateBoardState(
-        players,
-        [...rounds, newRound],
-        targetScore,
-        preventNegativeScore,
-        winCondition,
-      ),
+    const nextState = recalculateBoardState(
+      players,
+      [...rounds, newRound],
+      targetScore,
+      preventNegativeScore,
+      winCondition,
     );
+    if (nextState.isFinished && sessionId) {
+      const nextInProgress = savedInProgressGames.filter(
+        (g) => g.id !== sessionId,
+      );
+      set({ ...nextState, savedInProgressGames: nextInProgress });
+      AsyncStorage.setItem(
+        IN_PROGRESS_GAMES_KEY,
+        JSON.stringify(nextInProgress),
+      ).catch(() => {});
+      return;
+    }
+    set(nextState);
   },
 
   updateRound: (roundId, rankedPlayerIds, events = []) => {
     const {
+      sessionId,
       players,
       rounds,
       rankPoints,
       targetScore,
       preventNegativeScore,
       winCondition,
+      savedInProgressGames,
+      viewingHistory,
     } = get();
+    if (viewingHistory) return;
     const updatedRounds = rounds.map((r) => {
       if (r.id !== roundId) return r;
       return {
@@ -677,26 +727,40 @@ export const useGameStore = create<GameState>((set, get) => ({
       };
     });
 
-    set(
-      recalculateBoardState(
-        players,
-        updatedRounds,
-        targetScore,
-        preventNegativeScore,
-        winCondition,
-      ),
+    const nextState = recalculateBoardState(
+      players,
+      updatedRounds,
+      targetScore,
+      preventNegativeScore,
+      winCondition,
     );
+    if (nextState.isFinished && sessionId) {
+      const nextInProgress = savedInProgressGames.filter(
+        (g) => g.id !== sessionId,
+      );
+      set({ ...nextState, savedInProgressGames: nextInProgress });
+      AsyncStorage.setItem(
+        IN_PROGRESS_GAMES_KEY,
+        JSON.stringify(nextInProgress),
+      ).catch(() => {});
+      return;
+    }
+    set(nextState);
   },
 
   updateDirectRound: (roundId, pointsByPlayer, events = []) => {
     const {
+      sessionId,
       players,
       rounds,
       targetScore,
       preventNegativeScore,
       winCondition,
       highlightMode,
+      savedInProgressGames,
+      viewingHistory,
     } = get();
+    if (viewingHistory) return;
     const updatedRounds = rounds.map((r) => {
       if (r.id !== roundId) return r;
       return {
@@ -712,20 +776,37 @@ export const useGameStore = create<GameState>((set, get) => ({
       };
     });
 
-    set(
-      recalculateBoardState(
-        players,
-        updatedRounds,
-        targetScore,
-        preventNegativeScore,
-        winCondition,
-      ),
+    const nextState = recalculateBoardState(
+      players,
+      updatedRounds,
+      targetScore,
+      preventNegativeScore,
+      winCondition,
     );
+    if (nextState.isFinished && sessionId) {
+      const nextInProgress = savedInProgressGames.filter(
+        (g) => g.id !== sessionId,
+      );
+      set({ ...nextState, savedInProgressGames: nextInProgress });
+      AsyncStorage.setItem(
+        IN_PROGRESS_GAMES_KEY,
+        JSON.stringify(nextInProgress),
+      ).catch(() => {});
+      return;
+    }
+    set(nextState);
   },
 
   deleteRound: (roundId) => {
-    const { players, rounds, targetScore, preventNegativeScore, winCondition } =
-      get();
+    const {
+      players,
+      rounds,
+      targetScore,
+      preventNegativeScore,
+      winCondition,
+      viewingHistory,
+    } = get();
+    if (viewingHistory) return;
     const filtered = rounds
       .filter((r) => r.id !== roundId)
       .map((r, idx) => ({ ...r, roundNumber: idx + 1 }));
@@ -742,9 +823,15 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   undoLastRound: () => {
-    const { players, rounds, targetScore, preventNegativeScore, winCondition } =
-      get();
-    if (rounds.length === 0) return;
+    const {
+      players,
+      rounds,
+      targetScore,
+      preventNegativeScore,
+      winCondition,
+      viewingHistory,
+    } = get();
+    if (viewingHistory || rounds.length === 0) return;
 
     const restRounds = rounds.slice(0, -1);
     set(
@@ -759,12 +846,22 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   finishGame: () => {
-    const { players, winCondition } = get();
+    const { sessionId, players, winCondition, savedInProgressGames } = get();
+    const nextInProgress = sessionId
+      ? savedInProgressGames.filter((g) => g.id !== sessionId)
+      : savedInProgressGames;
     set({
       isFinished: true,
       reviewingBoard: false,
       winnerId: findWinnerId(players, winCondition),
+      savedInProgressGames: nextInProgress,
     });
+    if (sessionId) {
+      AsyncStorage.setItem(
+        IN_PROGRESS_GAMES_KEY,
+        JSON.stringify(nextInProgress),
+      ).catch(() => {});
+    }
   },
 
   openBoardReview: () => set({ reviewingBoard: true }),

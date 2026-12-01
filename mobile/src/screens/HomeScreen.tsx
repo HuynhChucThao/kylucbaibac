@@ -111,6 +111,14 @@ export function HomeScreen() {
       setNewGameNameError('Vui lòng nhập tên trò chơi.');
       return;
     }
+    const lower = name.toLowerCase();
+    const isDuplicate =
+      GAME_CARDS.some((g) => g.title.toLowerCase() === lower) ||
+      customGames.some((g) => g.name.trim().toLowerCase() === lower);
+    if (isDuplicate) {
+      setNewGameNameError('Tên trò chơi này đã tồn tại.');
+      return;
+    }
     const created = await addCustomGame({
       name,
       icon: newGameIcon,

@@ -80,6 +80,13 @@ export function SettingsScreen() {
       setNewLabelError('Vui lòng nhập tên luật.');
       return;
     }
+    const isDup = rules.some(
+      (r) => r.label.trim().toLowerCase() === label.toLowerCase(),
+    );
+    if (isDup) {
+      setNewLabelError('Tên luật này đã tồn tại.');
+      return;
+    }
     const pts = parseInt(newPoints, 10);
     setRules((prev) => [
       ...prev,

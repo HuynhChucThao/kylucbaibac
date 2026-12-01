@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -118,12 +118,20 @@ export function SetupFormScreen() {
     useState<boolean>(false);
   const [savedFeedback, setSavedFeedback] = useState<boolean>(false);
   const [emptyPlayerIndices, setEmptyPlayerIndices] = useState<number[]>([]);
+  const [duplicatePlayerIndices, setDuplicatePlayerIndices] = useState<
+    number[]
+  >([]);
   const [customTargetError, setCustomTargetError] = useState<string | null>(
     null,
   );
+  const prevSavedRulesRef = useRef(savedSetup?.penaltyRules);
 
   useEffect(() => {
-    if (savedSetup?.penaltyRules?.length) {
+    if (
+      savedSetup?.penaltyRules &&
+      savedSetup.penaltyRules !== prevSavedRulesRef.current
+    ) {
+      prevSavedRulesRef.current = savedSetup.penaltyRules;
       setPenaltyRules(savedSetup.penaltyRules.map((r) => ({ ...r })));
     }
   }, [savedSetup?.penaltyRules]);
@@ -166,12 +174,22 @@ export function SetupFormScreen() {
 
   const validateForm = (): boolean => {
     const missingIdx: number[] = [];
+    const seen = new Map<string, number[]>();
     for (let i = 0; i < playerCount; i++) {
-      if (!names[i]?.trim()) {
+      const trimmed = names[i]?.trim() ?? '';
+      if (!trimmed) {
         missingIdx.push(i);
+      } else {
+        const key = trimmed.toLowerCase();
+        seen.set(key, [...(seen.get(key) ?? []), i]);
       }
     }
+    const dupIdx: number[] = [];
+    seen.forEach((indices) => {
+      if (indices.length > 1) dupIdx.push(...indices);
+    });
     setEmptyPlayerIndices(missingIdx);
+    setDuplicatePlayerIndices(dupIdx);
 
     let targetErr: string | null = null;
     if (targetOption === 'custom') {
@@ -182,8 +200,12 @@ export function SetupFormScreen() {
     }
     setCustomTargetError(targetErr);
 
-    if (missingIdx.length > 0 || targetErr) {
-      showToast('Vui lòng điền đầy đủ thông tin bắt buộc!');
+    if (missingIdx.length > 0 || dupIdx.length > 0 || targetErr) {
+      showToast(
+        dupIdx.length > 0
+          ? 'Tên người chơi không được trùng nhau!'
+          : 'Vui lòng điền đầy đủ thông tin bắt buộc!',
+      );
       return false;
     }
     return true;
@@ -319,6 +341,7 @@ export function SetupFormScreen() {
         <View style={styles.playerGrid}>
           {Array.from({ length: playerCount }).map((_, idx) => {
             const hasEmptyError = emptyPlayerIndices.includes(idx);
+            const hasDupError = duplicatePlayerIndices.includes(idx);
             const suitMeta = [
               { symbol: '♠', color: THEME.ink },
               { symbol: '♥', color: '#DC2626' },
@@ -336,7 +359,7 @@ export function SetupFormScreen() {
                 <View
                   style={[
                     styles.playerInputWrap,
-                    hasEmptyError && styles.inputErrorBorder,
+                    (hasEmptyError || hasDupError) && styles.inputErrorBorder,
                   ]}
                 >
                   <Text
@@ -360,6 +383,9 @@ export function SetupFormScreen() {
                           prev.filter((i) => i !== idx),
                         );
                       }
+                      if (duplicatePlayerIndices.length > 0) {
+                        setDuplicatePlayerIndices([]);
+                      }
                     }}
                     placeholder={`Người ${idx + 1}`}
                     placeholderTextColor={THEME.subtle}
@@ -372,6 +398,11 @@ export function SetupFormScreen() {
         {emptyPlayerIndices.length > 0 && (
           <Text style={styles.errorText}>
             Vui lòng không để trống tên người chơi.
+          </Text>
+        )}
+        {duplicatePlayerIndices.length > 0 && (
+          <Text style={styles.errorText}>
+            Tên người chơi trên cùng bàn không được trùng nhau.
           </Text>
         )}
 

@@ -838,7 +838,8 @@ export function GameBoardScreen() {
             const isEditingThis = editingRoundId === item.round.id;
             return (
               <TouchableOpacity
-                activeOpacity={0.7}
+                activeOpacity={viewingHistory ? 1 : 0.7}
+                disabled={viewingHistory}
                 onPress={() => handleStartEditRound(item.round)}
                 style={[
                   styles.tableRow,
@@ -848,7 +849,9 @@ export function GameBoardScreen() {
               >
                 <View style={styles.roundCol}>
                   <Text style={styles.roundNum}>{item.round.roundNumber}</Text>
-                  <Text style={styles.editHintIcon}>✎</Text>
+                  {!viewingHistory && (
+                    <Text style={styles.editHintIcon}>✎</Text>
+                  )}
                 </View>
                 {players.map((p) => {
                   const entry = item.round.entries.find(
