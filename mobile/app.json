@@ -2,6 +2,7 @@
   "expo": {
     "name": "Tiến Lên Score",
     "slug": "tienlen",
+    "scheme": "tienlen",
     "owner": "chucthaos-team",
     "version": "0.1.0",
     "orientation": "portrait",
@@ -17,7 +18,8 @@
       "web"
     ],
     "plugins": [
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-router"
     ]
   }
 }

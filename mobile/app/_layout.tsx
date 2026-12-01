@@ -1,51 +1,20 @@
 import React, { useEffect } from 'react';
 import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useGameStore } from './src/store/useGameStore';
-import { HomeScreen } from './src/screens/HomeScreen';
-import { SetupScreen } from './src/screens/SetupScreen';
-import { GameBoardScreen } from './src/screens/GameBoardScreen';
-import { FinishSummaryScreen } from './src/screens/FinishSummaryScreen';
-import { SettingsScreen } from './src/screens/SettingsScreen';
-import { HistoryScreen } from './src/screens/HistoryScreen';
-import { SuccessToast } from './src/components';
-import { THEME } from './src/theme/neoBrutal';
+import { useGameStore } from '../src/store/useGameStore';
+import { SuccessToast } from '../src/components';
+import { THEME } from '../src/theme/neoBrutal';
 
-export default function App() {
+export default function RootLayout() {
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
 
-  const {
-    sessionId,
-    selectedGame,
-    showSettings,
-    showHistory,
-    isFinished,
-    reviewingBoard,
-    toastMessage,
-    clearToast,
-    loadSavedSetup,
-  } = useGameStore();
+  const { toastMessage, clearToast, loadSavedSetup } = useGameStore();
 
   useEffect(() => {
     loadSavedSetup();
   }, [loadSavedSetup]);
-
-  const content = showSettings ? (
-    <SettingsScreen />
-  ) : showHistory ? (
-    <HistoryScreen />
-  ) : sessionId ? (
-    isFinished && !reviewingBoard ? (
-      <FinishSummaryScreen />
-    ) : (
-      <GameBoardScreen />
-    )
-  ) : selectedGame ? (
-    <SetupScreen />
-  ) : (
-    <HomeScreen />
-  );
 
   return (
     <View
@@ -69,7 +38,27 @@ export default function App() {
             : styles.nativeRoot
         }
       >
-        {content}
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            animation: 'slide_from_right',
+            contentStyle: { backgroundColor: THEME.bg },
+          }}
+        >
+          <Stack.Screen name="index" />
+          <Stack.Screen name="setup" />
+          <Stack.Screen name="setup-form" />
+          <Stack.Screen name="settings" />
+          <Stack.Screen name="history" />
+          <Stack.Screen
+            name="game"
+            options={{ gestureEnabled: false }}
+          />
+          <Stack.Screen
+            name="summary"
+            options={{ gestureEnabled: false }}
+          />
+        </Stack>
         <SuccessToast message={toastMessage} onHide={clearToast} />
       </View>
     </View>
@@ -79,6 +68,7 @@ export default function App() {
 const styles = StyleSheet.create({
   nativeRoot: {
     flex: 1,
+    backgroundColor: THEME.bg,
   },
   webOuter: {
     flex: 1,

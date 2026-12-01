@@ -7,6 +7,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import { ConfirmModal, ScreenHeader } from '../components';
 import { useGameStore } from '../store/useGameStore';
 import { BRUTAL_BORDER, BRUTAL_BUTTON, THEME } from '../theme/neoBrutal';
@@ -26,6 +27,7 @@ function formatSavedDate(iso: string): string {
 }
 
 export function HistoryScreen() {
+  const router = useRouter();
   const {
     gameHistory,
     closeHistory,
@@ -40,9 +42,19 @@ export function HistoryScreen() {
   return (
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.container}>
-        <ScreenHeader backLabel="Trang chủ" onBack={closeHistory} />
+        <ScreenHeader
+          title="Lịch Sử Bàn Chơi"
+          backLabel="Trang chủ"
+          onBack={() => {
+            if (router.canGoBack()) {
+              router.back();
+            } else {
+              closeHistory();
+              router.replace('/');
+            }
+          }}
+        />
 
-        <Text style={styles.title}>Lịch Sử Bàn Chơi.</Text>
         <Text style={styles.subtitle}>
           Xem lại kết quả tổng kết và bảng điểm từng ván của các trận đã hoàn
           tất.
@@ -72,7 +84,10 @@ export function HistoryScreen() {
                   key={item.id}
                   activeOpacity={0.9}
                   style={[styles.card, { backgroundColor: cardBg }]}
-                  onPress={() => openHistoryGame(item.id)}
+                  onPress={() => {
+                    openHistoryGame(item.id);
+                    router.push('/summary');
+                  }}
                 >
                   <View style={styles.cardHeader}>
                     <Text style={styles.cardTitle} numberOfLines={1}>
@@ -98,7 +113,10 @@ export function HistoryScreen() {
                     <View style={styles.footerActions}>
                       <TouchableOpacity
                         style={styles.viewBtn}
-                        onPress={() => openHistoryGame(item.id)}
+                        onPress={() => {
+                    openHistoryGame(item.id);
+                    router.push('/summary');
+                  }}
                       >
                         <Text style={styles.viewBtnText}>Xem lại →</Text>
                       </TouchableOpacity>
