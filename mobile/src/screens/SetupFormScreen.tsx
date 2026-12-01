@@ -291,20 +291,20 @@ export function SetupFormScreen() {
               router.replace('/setup');
             }
           }}
-          rightNode={
-            <TouchableOpacity
-              style={styles.topSaveBtn}
-              onPress={handleSaveSetup}
-            >
-              <Text style={styles.topSaveBtnText}>
-                {savedFeedback
-                  ? '✓ Đã lưu'
-                  : editingSetupId
-                    ? 'Lưu thay đổi'
-                    : 'Lưu thiết lập'}
-              </Text>
-            </TouchableOpacity>
-          }
+          // rightNode={
+          //   <TouchableOpacity
+          //     style={styles.topSaveBtn}
+          //     onPress={handleSaveSetup}
+          //   >
+          //     <Text style={styles.topSaveBtnText}>
+          //       {savedFeedback
+          //         ? '✓ Đã lưu'
+          //         : editingSetupId
+          //           ? 'Lưu thay đổi'
+          //           : 'Lưu thiết lập'}
+          //     </Text>
+          //   </TouchableOpacity>
+          // }
         />
 
         <Text style={styles.sectionLabel}>Tên thiết lập (tùy chọn)</Text>
