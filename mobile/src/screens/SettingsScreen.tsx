@@ -17,8 +17,10 @@ import {
   PenaltyRule,
 } from '../types/game';
 import { ConfirmModal, ScreenHeader } from '../components';
+import { useRouter } from 'expo-router';
 import { useGameStore } from '../store/useGameStore';
 import { BRUTAL_BORDER, BRUTAL_BUTTON, THEME } from '../theme/neoBrutal';
+import Ionicons from '@expo/vector-icons/build/Ionicons';
 
 const MODE_OPTIONS: { key: PenaltyMode; label: string; desc: string }[] = [
   { key: 'solo', label: '1 người', desc: 'Cộng hoặc trừ thẳng 1 người' },
@@ -28,7 +30,20 @@ const MODE_OPTIONS: { key: PenaltyMode; label: string; desc: string }[] = [
   { key: 'toi_trang', label: 'Tới trắng (Đánh tiếp)', desc: '1 người Nhất, còn lại trừ điểm & đánh tiếp Nhì/Ba' },
 ];
 
+const getModeLabelStatic = (mode: PenaltyMode) =>
+  MODE_OPTIONS.find((m) => m.key === mode)?.label ?? mode;
+
+function stripVietnameseAccents(str: string): string {
+  return str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase();
+}
+
 export function SettingsScreen() {
+  const router = useRouter();
   const { savedSetup, saveSetupPreferences, closeSettings, showToast } =
     useGameStore();
 
@@ -39,22 +54,32 @@ export function SettingsScreen() {
   );
 
   // Add new rule form
+  const [showAddForm, setShowAddForm] = useState<boolean>(false);
   const [newLabel, setNewLabel] = useState<string>('');
+  const [newLabelError, setNewLabelError] = useState<string | null>(null);
   const [newPoints, setNewPoints] = useState<string>('-2');
   const [newMode, setNewMode] = useState<PenaltyMode>('solo');
   const [openNewModeDropdown, setOpenNewModeDropdown] = useState<boolean>(false);
 
-  // Per-rule mode dropdown
+  // Per-rule expand & mode dropdown
+  const [expandedRuleId, setExpandedRuleId] = useState<string | null>(null);
   const [openRuleDropdownId, setOpenRuleDropdownId] = useState<string | null>(
     null,
   );
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [filterStatus, setFilterStatus] = useState<
+    'all' | 'enabled' | 'disabled'
+  >('all');
   const [savedNotice, setSavedNotice] = useState<boolean>(false);
   const [isDirty, setIsDirty] = useState<boolean>(false);
   const [showExitConfirm, setShowExitConfirm] = useState<boolean>(false);
 
   const handleAddRule = () => {
     const label = newLabel.trim();
-    if (!label) return;
+    if (!label) {
+      setNewLabelError('Vui lòng nhập tên luật.');
+      return;
+    }
     const pts = parseInt(newPoints, 10);
     setRules((prev) => [
       ...prev,
@@ -68,8 +93,10 @@ export function SettingsScreen() {
       },
     ]);
     setNewLabel('');
+    setNewLabelError(null);
     setNewPoints('-2');
     setOpenNewModeDropdown(false);
+    setShowAddForm(false);
     setIsDirty(true);
   };
 
@@ -94,6 +121,12 @@ export function SettingsScreen() {
   };
 
   const handleSave = async () => {
+    const emptyRule = rules.find((r) => !r.label.trim());
+    if (emptyRule) {
+      setExpandedRuleId(emptyRule.id);
+      showToast('Tên luật không được để trống!');
+      return;
+    }
     await saveSetupPreferences({
       playerCount: savedSetup?.playerCount ?? 4,
       playerNames: savedSetup?.playerNames ?? [
@@ -120,11 +153,24 @@ export function SettingsScreen() {
       setShowExitConfirm(true);
     } else {
       closeSettings();
+      router.back();
     }
   };
 
-  const getModeLabel = (mode: PenaltyMode) =>
-    MODE_OPTIONS.find((m) => m.key === mode)?.label ?? mode;
+  const getModeLabel = getModeLabelStatic;
+
+  const normalizedSearch = stripVietnameseAccents(searchQuery.trim());
+  const filteredRules = rules.filter((r) => {
+    if (filterStatus === 'enabled' && !r.enabled) return false;
+    if (filterStatus === 'disabled' && r.enabled) return false;
+    if (
+      normalizedSearch &&
+      !stripVietnameseAccents(r.label).includes(normalizedSearch)
+    ) {
+      return false;
+    }
+    return true;
+  });
 
   return (
     <KeyboardAvoidingView
@@ -136,179 +182,324 @@ export function SettingsScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <ScreenHeader
+          title="Cài Đặt Luật"
           backLabel="Quay lại"
           onBack={handleBackPress}
           rightLabel="Khôi phục mặc định"
           onRightPress={handleResetDefaults}
         />
 
-        <Text style={styles.title}>Cài Đặt Luật Phạt / Thưởng.</Text>
         <Text style={styles.subtitle}>
           Thêm mới, sửa tên, đổi kiểu tính điểm hoặc xóa bất kỳ luật nào.
         </Text>
 
-        {/* Form thêm luật mới */}
-        <View style={styles.addCard}>
-          <Text style={styles.cardHeading}>+ Thêm luật mới</Text>
-          <TextInput
-            style={styles.input}
-            value={newLabel}
-            onChangeText={setNewLabel}
-            placeholder="Tên luật (VD: Thối tứ quý, Đền làng...)"
-            placeholderTextColor={THEME.subtle}
-          />
-
-          <View style={styles.row}>
-            <View style={styles.pointCol}>
-              <Text style={styles.smallLabel}>Số điểm</Text>
-              <TextInput
-                style={styles.pointInput}
-                selectTextOnFocus
-                keyboardType="numbers-and-punctuation"
-                value={newPoints}
-                onChangeText={setNewPoints}
-              />
-            </View>
-
-            <View style={styles.modeCol}>
-              <Text style={styles.smallLabel}>Kiểu tính</Text>
-              <TouchableOpacity
-                style={styles.dropdownTrigger}
-                onPress={() => setOpenNewModeDropdown((v) => !v)}
-              >
-                <Text style={styles.dropdownText} numberOfLines={1}>
-                  {getModeLabel(newMode)}
-                </Text>
-                <Text style={styles.dropdownArrow}>
-                  {openNewModeDropdown ? '▲' : '▼'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          {openNewModeDropdown && (
-            <View style={styles.dropdownMenu}>
-              {MODE_OPTIONS.map((opt) => {
-                const active = newMode === opt.key;
-                return (
-                  <TouchableOpacity
-                    key={opt.key}
-                    style={[
-                      styles.dropdownItem,
-                      active && styles.dropdownItemActive,
-                    ]}
-                    onPress={() => {
-                      setNewMode(opt.key);
-                      setOpenNewModeDropdown(false);
-                    }}
-                  >
-                    <View style={styles.dropdownItemInfo}>
-                      <Text style={styles.dropdownItemTitle}>{opt.label}</Text>
-                      <Text style={styles.dropdownItemDesc}>{opt.desc}</Text>
-                    </View>
-                    {active && <Text style={styles.checkMark}>✓</Text>}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
-
-          <TouchableOpacity style={styles.addBtn} onPress={handleAddRule}>
-            <Text style={styles.addBtnText}>Thêm vào danh sách</Text>
+        {/* Danh sách luật hiện có + nút mở form thêm luật */}
+        <View style={styles.listHeaderRow}>
+          <Text style={[styles.sectionLabel, { marginBottom: 0 }]}>
+            Danh sách luật ({filteredRules.length}/{rules.length})
+          </Text>
+          <TouchableOpacity
+            style={[
+              styles.addIconBtn,
+              showAddForm && styles.addIconBtnActive,
+            ]}
+            onPress={() => setShowAddForm((v) => !v)}
+            accessibilityLabel="Thêm luật mới"
+          >
+            <Text
+              style={[
+                styles.addIconBtnText,
+                showAddForm && { color: THEME.surface },
+              ]}
+            >
+              {showAddForm ? '✕ Đóng' : '+ Thêm luật'}
+            </Text>
           </TouchableOpacity>
         </View>
 
-        {/* Danh sách luật hiện có */}
-        <Text style={styles.sectionLabel}>
-          Danh sách luật ({rules.length})
-        </Text>
-        {rules.map((rule) => {
-          const isDropdownOpen = openRuleDropdownId === rule.id;
-          return (
-            <View key={rule.id} style={styles.ruleCard}>
-              <View style={styles.ruleTopRow}>
-                <Switch
-                  value={rule.enabled}
-                  onValueChange={(val) =>
-                    handleUpdateRule(rule.id, { enabled: val })
-                  }
-                  trackColor={{ false: '#D4D4D8', true: THEME.sage }}
-                  thumbColor={THEME.surface}
-                />
+        {/* Form thêm luật mới (ẩn mặc định, mở khi bấm +) */}
+        {showAddForm && (
+          <View style={styles.addCard}>
+            <Text style={styles.cardHeading}>+ Thêm luật mới</Text>
+            <TextInput
+              style={[styles.input, newLabelError && styles.inputError]}
+              value={newLabel}
+              onChangeText={(txt) => {
+                setNewLabel(txt);
+                if (newLabelError && txt.trim()) setNewLabelError(null);
+              }}
+              placeholder="Tên luật (VD: Thối tứ quý, Đền làng...)"
+              placeholderTextColor={THEME.subtle}
+            />
+            {newLabelError && (
+              <Text style={styles.errorText}>{newLabelError}</Text>
+            )}
+
+            <View style={styles.row}>
+              <View style={styles.pointCol}>
+                <Text style={styles.smallLabel}>Số điểm</Text>
                 <TextInput
-                  style={styles.ruleNameInput}
-                  value={rule.label}
-                  onChangeText={(text) =>
-                    handleUpdateRule(rule.id, { label: text })
-                  }
-                />
-                <TextInput
-                  style={styles.rulePtInput}
+                  style={styles.pointInput}
                   selectTextOnFocus
                   keyboardType="numbers-and-punctuation"
-                  value={String(rule.points)}
-                  onChangeText={(raw) => {
-                    const parsed = parseInt(raw, 10);
-                    handleUpdateRule(rule.id, {
-                      points: Number.isNaN(parsed) ? 0 : parsed,
-                    });
-                  }}
+                  value={newPoints}
+                  onChangeText={setNewPoints}
                 />
-                <TouchableOpacity
-                  style={styles.deleteBtn}
-                  onPress={() => handleDeleteRule(rule.id)}
-                >
-                  <Text style={styles.deleteText}>✕</Text>
-                </TouchableOpacity>
               </View>
 
+              <View style={styles.modeCol}>
+                <Text style={styles.smallLabel}>Kiểu tính</Text>
+                <TouchableOpacity
+                  style={styles.dropdownTrigger}
+                  onPress={() => setOpenNewModeDropdown((v) => !v)}
+                >
+                  <Text style={styles.dropdownText} numberOfLines={1}>
+                    {getModeLabel(newMode)}
+                  </Text>
+                  <Text style={styles.dropdownArrow}>
+                    {openNewModeDropdown ? '▲' : '▼'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {openNewModeDropdown && (
+              <View style={styles.dropdownMenu}>
+                {MODE_OPTIONS.map((opt) => {
+                  const active = newMode === opt.key;
+                  return (
+                    <TouchableOpacity
+                      key={opt.key}
+                      style={[
+                        styles.dropdownItem,
+                        active && styles.dropdownItemActive,
+                      ]}
+                      onPress={() => {
+                        setNewMode(opt.key);
+                        setOpenNewModeDropdown(false);
+                      }}
+                    >
+                      <View style={styles.dropdownItemInfo}>
+                        <Text style={styles.dropdownItemTitle}>{opt.label}</Text>
+                        <Text style={styles.dropdownItemDesc}>{opt.desc}</Text>
+                      </View>
+                      {active && <Text style={styles.checkMark}>✓</Text>}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+
+            <TouchableOpacity style={styles.addBtn} onPress={handleAddRule}>
+              <Text style={styles.addBtnText}>Thêm vào danh sách</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* Thanh tìm kiếm & lọc nhanh */}
+        <View style={styles.searchWrap}>
+          <Ionicons
+            name="search-outline"
+            size={18}
+            color={THEME.subtle}
+            style={styles.searchIcon}
+          />
+          <TextInput
+            style={styles.searchInput}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Tìm luật theo tên..."
+            placeholderTextColor={THEME.subtle}
+          />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity
+              style={styles.clearSearchBtn}
+              onPress={() => setSearchQuery('')}
+            >
+              <Text style={styles.clearSearchText}>✕</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        <View style={styles.filterRow}>
+          {(
+            [
+              { key: 'all', label: `Tất cả (${rules.length})` },
+              {
+                key: 'enabled',
+                label: `Đang bật (${rules.filter((r) => r.enabled).length})`,
+              },
+              {
+                key: 'disabled',
+                label: `Đã tắt (${rules.filter((r) => !r.enabled).length})`,
+              },
+            ] as const
+          ).map((tab) => {
+            const active = filterStatus === tab.key;
+            return (
               <TouchableOpacity
-                style={styles.ruleModeDropdown}
-                onPress={() =>
-                  setOpenRuleDropdownId(isDropdownOpen ? null : rule.id)
-                }
+                key={tab.key}
+                style={[styles.filterChip, active && styles.filterChipActive]}
+                onPress={() => setFilterStatus(tab.key)}
               >
-                <Text style={styles.ruleModeText}>
-                  Kiểu: {getModeLabel(rule.mode)}
-                </Text>
-                <Text style={styles.dropdownArrow}>
-                  {isDropdownOpen ? '▲' : '▼'}
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    active && styles.filterChipTextActive,
+                  ]}
+                >
+                  {tab.label}
                 </Text>
               </TouchableOpacity>
+            );
+          })}
+        </View>
 
-              {isDropdownOpen && (
-                <View style={styles.dropdownMenu}>
-                  {MODE_OPTIONS.map((opt) => {
-                    const active = rule.mode === opt.key;
-                    return (
-                      <TouchableOpacity
-                        key={opt.key}
-                        style={[
-                          styles.dropdownItem,
-                          active && styles.dropdownItemActive,
-                        ]}
-                        onPress={() => {
-                          handleUpdateRule(rule.id, { mode: opt.key });
-                          setOpenRuleDropdownId(null);
-                        }}
-                      >
-                        <View style={styles.dropdownItemInfo}>
-                          <Text style={styles.dropdownItemTitle}>
-                            {opt.label}
-                          </Text>
-                          <Text style={styles.dropdownItemDesc}>
-                            {opt.desc}
-                          </Text>
-                        </View>
-                        {active && <Text style={styles.checkMark}>✓</Text>}
-                      </TouchableOpacity>
-                    );
-                  })}
+        {filteredRules.length === 0 ? (
+          <View style={styles.emptySearchBox}>
+            <Text style={styles.emptySearchText}>
+              Không tìm thấy luật nào phù hợp.
+            </Text>
+          </View>
+        ) : (
+          filteredRules.map((rule) => {
+            const isExpanded = expandedRuleId === rule.id;
+            const isDropdownOpen = openRuleDropdownId === rule.id;
+            return (
+              <View key={rule.id} style={styles.ruleCard}>
+                {/* Hàng thu gọn 1 dòng */}
+                <View style={styles.ruleCompactRow}>
+                  <Switch
+                    value={rule.enabled}
+                    onValueChange={(val) =>
+                      handleUpdateRule(rule.id, { enabled: val })
+                    }
+                    trackColor={{ false: '#D4D4D8', true: THEME.sage }}
+                    thumbColor={THEME.surface}
+                  />
+                  <TouchableOpacity
+                    style={styles.ruleCompactInfo}
+                    activeOpacity={0.7}
+                    onPress={() => {
+                      setExpandedRuleId(isExpanded ? null : rule.id);
+                      if (isExpanded) setOpenRuleDropdownId(null);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.ruleCompactTitle,
+                        !rule.enabled && { opacity: 0.45 },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {rule.label}
+                    </Text>
+                    <Text style={styles.ruleCompactSub} numberOfLines={1}>
+                      {getModeLabel(rule.mode)}
+                    </Text>
+                  </TouchableOpacity>
+                  <View style={styles.ruleCompactPtPill}>
+                    <Text style={styles.ruleCompactPtText}>
+                      {rule.points > 0 ? `+${rule.points}` : rule.points}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    style={[
+                      styles.expandBtn,
+                      isExpanded && styles.expandBtnActive,
+                    ]}
+                    onPress={() => {
+                      setExpandedRuleId(isExpanded ? null : rule.id);
+                      if (isExpanded) setOpenRuleDropdownId(null);
+                    }}
+                  >
+                    <Text style={styles.expandBtnText}>
+                      {isExpanded ? '▲' : '✎'}
+                    </Text>
+                  </TouchableOpacity>
                 </View>
-              )}
-            </View>
-          );
-        })}
+
+                {/* Chi tiết chỉnh sửa khi bấm mở rộng */}
+                {isExpanded && (
+                  <View style={styles.ruleExpandedBody}>
+                    <View style={styles.ruleTopRow}>
+                      <TextInput
+                        style={styles.ruleNameInput}
+                        value={rule.label}
+                        onChangeText={(text) =>
+                          handleUpdateRule(rule.id, { label: text })
+                        }
+                      />
+                      <TextInput
+                        style={styles.rulePtInput}
+                        selectTextOnFocus
+                        keyboardType="numbers-and-punctuation"
+                        value={String(rule.points)}
+                        onChangeText={(raw) => {
+                          const parsed = parseInt(raw, 10);
+                          handleUpdateRule(rule.id, {
+                            points: Number.isNaN(parsed) ? 0 : parsed,
+                          });
+                        }}
+                      />
+                      <TouchableOpacity
+                        style={styles.deleteBtn}
+                        onPress={() => handleDeleteRule(rule.id)}
+                      >
+                        <Text style={styles.deleteText}>✕</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <TouchableOpacity
+                      style={styles.ruleModeDropdown}
+                      onPress={() =>
+                        setOpenRuleDropdownId(isDropdownOpen ? null : rule.id)
+                      }
+                    >
+                      <Text style={styles.ruleModeText}>
+                        Kiểu: {getModeLabel(rule.mode)}
+                      </Text>
+                      <Text style={styles.dropdownArrow}>
+                        {isDropdownOpen ? '▲' : '▼'}
+                      </Text>
+                    </TouchableOpacity>
+
+                    {isDropdownOpen && (
+                      <View style={styles.dropdownMenu}>
+                        {MODE_OPTIONS.map((opt) => {
+                          const active = rule.mode === opt.key;
+                          return (
+                            <TouchableOpacity
+                              key={opt.key}
+                              style={[
+                                styles.dropdownItem,
+                                active && styles.dropdownItemActive,
+                              ]}
+                              onPress={() => {
+                                handleUpdateRule(rule.id, { mode: opt.key });
+                                setOpenRuleDropdownId(null);
+                              }}
+                            >
+                              <View style={styles.dropdownItemInfo}>
+                                <Text style={styles.dropdownItemTitle}>
+                                  {opt.label}
+                                </Text>
+                                <Text style={styles.dropdownItemDesc}>
+                                  {opt.desc}
+                                </Text>
+                              </View>
+                              {active && <Text style={styles.checkMark}>✓</Text>}
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </View>
+                )}
+              </View>
+            );
+          })
+        )}
 
         <TouchableOpacity style={styles.saveAllBtn} onPress={handleSave}>
           <Text style={styles.saveAllText}>
@@ -326,6 +517,7 @@ export function SettingsScreen() {
           await handleSave();
           setShowExitConfirm(false);
           closeSettings();
+          router.back();
         }}
         cancelLabel="Ở lại"
         confirmLabel="Bỏ thay đổi"
@@ -334,6 +526,7 @@ export function SettingsScreen() {
         onConfirm={() => {
           setShowExitConfirm(false);
           closeSettings();
+          router.back();
         }}
       />
     </KeyboardAvoidingView>
@@ -415,6 +608,16 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     ...BRUTAL_BORDER,
+  },
+  inputError: {
+    borderColor: THEME.loseText,
+  },
+  errorText: {
+    color: THEME.loseText,
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: -6,
+    marginBottom: 8,
   },
   row: {
     flexDirection: 'row',
@@ -518,6 +721,150 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: THEME.ink,
     marginBottom: 8,
+  },
+  listHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+    gap: 8,
+  },
+  addIconBtn: {
+    backgroundColor: THEME.amber,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    ...BRUTAL_BUTTON,
+  },
+  addIconBtnActive: {
+    backgroundColor: THEME.slateBlue,
+  },
+  addIconBtnText: {
+    color: THEME.ink,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  searchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: THEME.surface,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    marginBottom: 8,
+    ...BRUTAL_BORDER,
+  },
+  searchIcon: {
+    marginRight: 8,
+  },
+  searchInput: {
+    flex: 1,
+    color: THEME.ink,
+    fontSize: 13,
+    fontWeight: '600',
+    paddingVertical: 8,
+  },
+  clearSearchBtn: {
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+  },
+  clearSearchText: {
+    color: THEME.muted,
+    fontWeight: '900',
+    fontSize: 12,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    gap: 6,
+    marginBottom: 10,
+  },
+  filterChip: {
+    flex: 1,
+    backgroundColor: THEME.surface,
+    borderRadius: 9,
+    paddingVertical: 6,
+    alignItems: 'center',
+    ...BRUTAL_BORDER,
+  },
+  filterChipActive: {
+    backgroundColor: THEME.slateBlue,
+  },
+  filterChipText: {
+    color: THEME.ink,
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  filterChipTextActive: {
+    color: THEME.surface,
+  },
+  emptySearchBox: {
+    backgroundColor: THEME.surface,
+    borderRadius: 12,
+    padding: 16,
+    alignItems: 'center',
+    ...BRUTAL_BORDER,
+  },
+  emptySearchText: {
+    color: THEME.muted,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  ruleCompactRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  ruleCompactInfo: {
+    flex: 1,
+  },
+  ruleCompactTitle: {
+    color: THEME.ink,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  ruleCompactSub: {
+    color: THEME.muted,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  ruleCompactPtPill: {
+    backgroundColor: THEME.cream,
+    borderWidth: 1.5,
+    borderColor: THEME.ink,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    minWidth: 36,
+    alignItems: 'center',
+  },
+  ruleCompactPtText: {
+    color: THEME.ink,
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  expandBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: THEME.bg,
+    borderWidth: 1.5,
+    borderColor: THEME.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  expandBtnActive: {
+    backgroundColor: THEME.cream,
+  },
+  expandBtnText: {
+    color: THEME.ink,
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  ruleExpandedBody: {
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#E4E4E7',
+    gap: 8,
   },
   ruleCard: {
     backgroundColor: THEME.surface,

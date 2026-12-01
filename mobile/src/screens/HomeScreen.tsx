@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import { ConfirmModal } from '../components';
 import { useGameStore } from '../store/useGameStore';
 import { BRUTAL_BORDER, BRUTAL_BUTTON, THEME } from '../theme/neoBrutal';
@@ -38,39 +39,24 @@ const GAME_CARDS: GameCardItem[] = [
     id: 'tien_len',
     title: 'Tiến Lên',
     subtitle: '2–4 người',
-    icon: '🂡',
+    icon: '♥️',
     bg: THEME.pastels[0],
     available: true,
   },
-  // {
-  //   id: 'phom',
-  //   title: 'Phỏm / Tá Lả',
-  //   subtitle: 'Ù, móm, đền chốt',
-  //   icon: '🂡',
-  //   bg: THEME.pastels[1],
-  //   available: false,
-  // },
-  // {
-  //   id: 'mau_binh',
-  //   title: 'Mậu Binh',
-  //   subtitle: 'Tính chi, sập hầm',
-  //   icon: '🎴',
-  //   bg: THEME.pastels[2],
-  //   available: false,
-  // },
   {
     id: 'custom',
     title: 'Tự Do',
     subtitle: 'Ghi điểm mọi trò chơi',
-    icon: '✨',
+    icon: '🎲',
     bg: THEME.pastels[3],
     available: true,
   },
 ];
 
-const GAME_ICONS = ['🎲', '🎴', '🎯', '🂡', '🏆'];
+const GAME_ICONS = ['🎲', '🎴', '🎯', '♠️', '🏆'];
 
 export function HomeScreen() {
+  const router = useRouter();
   const {
     selectGame,
     openHistory,
@@ -93,6 +79,7 @@ export function HomeScreen() {
   // Create new game modal state
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
   const [newGameName, setNewGameName] = useState<string>('');
+  const [newGameNameError, setNewGameNameError] = useState<string | null>(null);
   const [newGameIcon, setNewGameIcon] = useState<string>('🎲');
   const [newInputMode, setNewInputMode] =
     useState<RoundInputMode>('direct_points');
@@ -110,6 +97,7 @@ export function HomeScreen() {
 
   const handleOpenCreate = () => {
     setNewGameName('');
+    setNewGameNameError(null);
     setNewGameIcon('🎲');
     setNewInputMode('direct_points');
     setNewWinCondition('highest_score');
@@ -118,7 +106,11 @@ export function HomeScreen() {
   };
 
   const handleCreateGame = async () => {
-    const name = newGameName.trim() || 'Game Mới';
+    const name = newGameName.trim();
+    if (!name) {
+      setNewGameNameError('Vui lòng nhập tên trò chơi.');
+      return;
+    }
     const created = await addCustomGame({
       name,
       icon: newGameIcon,
@@ -129,6 +121,7 @@ export function HomeScreen() {
     setShowCreateModal(false);
     showToast(`Đã tạo trò chơi "${name}"!`);
     selectGame(created.id);
+    router.push('/setup');
   };
 
   const allCards: GameCardItem[] = [
@@ -149,18 +142,30 @@ export function HomeScreen() {
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.container}>
         <View style={styles.topRow}>
-          <View style={styles.heroPill}>
-            <Text style={styles.heroPillText}>
-              SỔ GHI ĐIỂM ĐÁNH BÀI • NHANH & GỌN
-            </Text>
+          <View style={styles.brandGroup}>
+            <View style={styles.brandMark}>
+              <Text style={styles.brandMarkText}>♠</Text>
+            </View>
+            <View>
+              <Text style={styles.brandTitle}>KÝ LỤC BÀI BẠC</Text>
+              <Text style={styles.brandSub}>Nhanh • Gọn • Lẹ</Text>
+            </View>
           </View>
-          <TouchableOpacity style={styles.historyBtn} onPress={openHistory}>
+          <TouchableOpacity
+            style={styles.historyBtn}
+            onPress={() => {
+              openHistory();
+              router.push('/history');
+            }}
+          >
             <Ionicons name="time-outline" size={15} color={THEME.ink} />
             <Text style={styles.historyBtnText}>
               Lịch sử{gameHistory.length > 0 ? ` (${gameHistory.length})` : ''}
             </Text>
           </TouchableOpacity>
         </View>
+
+        <View style={styles.headerDivider} />
 
         <Text style={styles.title}>Chọn Trò Chơi Để Bắt Đầu.</Text>
         <Text style={styles.subtitle}>
@@ -193,7 +198,10 @@ export function HomeScreen() {
                   <View style={styles.resumeActions}>
                     <TouchableOpacity
                       style={styles.resumePlayBtn}
-                      onPress={() => resumeSavedGame(game.id)}
+                      onPress={() => {
+                        resumeSavedGame(game.id);
+                        router.push('/game');
+                      }}
                     >
                       <Ionicons name="play" size={14} color={THEME.surface} />
                       <Text style={styles.resumePlayText}>Chơi tiếp</Text>
@@ -229,6 +237,7 @@ export function HomeScreen() {
               onPress={() => {
                 if (card.available) {
                   selectGame(card.id);
+                  router.push('/setup');
                 }
               }}
             >
@@ -241,7 +250,7 @@ export function HomeScreen() {
                   }}
                   accessibilityLabel="Xóa trò chơi"
                 >
-                  <Ionicons name="close" size={14} color={THEME.loseText} />
+                  <Ionicons name="close" size={13} color={THEME.ink} />
                 </TouchableOpacity>
               )}
               <Text style={styles.cardIcon}>{card.icon}</Text>
@@ -277,7 +286,7 @@ export function HomeScreen() {
             </View>
             <Text style={styles.cardTitle}>Tạo game mới</Text>
             <Text style={styles.cardSubtitle}>
-              Tự chọn cách nhập, thắng & màu bảng
+              Tự chọn cách nhập & cách thắng
             </Text>
           </TouchableOpacity>
         </View>
@@ -332,12 +341,23 @@ export function HomeScreen() {
 
               <Text style={styles.modalLabel}>Tên trò chơi</Text>
               <TextInput
-                style={styles.modalInput}
+                style={[
+                  styles.modalInput,
+                  newGameNameError && styles.modalInputError,
+                ]}
                 value={newGameName}
-                onChangeText={setNewGameName}
+                onChangeText={(txt) => {
+                  setNewGameName(txt);
+                  if (newGameNameError && txt.trim()) {
+                    setNewGameNameError(null);
+                  }
+                }}
                 placeholder="VD: Đếm lá, Xì Dách, Cào..."
                 placeholderTextColor={THEME.subtle}
               />
+              {newGameNameError && (
+                <Text style={styles.modalErrorText}>{newGameNameError}</Text>
+              )}
 
               <Text style={styles.modalLabel}>Biểu tượng</Text>
               <View style={styles.iconRow}>
@@ -399,7 +419,10 @@ export function HomeScreen() {
                     styles.optChip,
                     newWinCondition === 'highest_score' && styles.optChipActive,
                   ]}
-                  onPress={() => setNewWinCondition('highest_score')}
+                  onPress={() => {
+                    setNewWinCondition('highest_score');
+                    setNewHighlightMode('highest_green_lowest_red');
+                  }}
                 >
                   <Text
                     style={[
@@ -416,7 +439,10 @@ export function HomeScreen() {
                     styles.optChip,
                     newWinCondition === 'lowest_score' && styles.optChipActive,
                   ]}
-                  onPress={() => setNewWinCondition('lowest_score')}
+                  onPress={() => {
+                    setNewWinCondition('lowest_score');
+                    setNewHighlightMode('lowest_green_highest_red');
+                  }}
                 >
                   <Text
                     style={[
@@ -426,54 +452,6 @@ export function HomeScreen() {
                     ]}
                   >
                     Nhỏ điểm nhất thắng
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              <Text style={styles.modalLabel}>
-                3. Khung Xanh / Đỏ trên bảng điểm
-              </Text>
-              <View style={styles.optCol}>
-                <TouchableOpacity
-                  style={[
-                    styles.optChip,
-                    newHighlightMode === 'highest_green_lowest_red' &&
-                    styles.optChipActive,
-                  ]}
-                  onPress={() =>
-                    setNewHighlightMode('highest_green_lowest_red')
-                  }
-                >
-                  <Text
-                    style={[
-                      styles.optChipText,
-                      newHighlightMode === 'highest_green_lowest_red' &&
-                      styles.optChipTextActive,
-                    ]}
-                  >
-                    {newInputMode === 'ranking'
-                      ? 'Về Nhất Xanh • Về Bét Đỏ'
-                      : 'Điểm ván cao nhất Xanh • Thấp nhất Đỏ'}
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[
-                    styles.optChip,
-                    newHighlightMode === 'lowest_green_highest_red' &&
-                    styles.optChipActive,
-                  ]}
-                  onPress={() =>
-                    setNewHighlightMode('lowest_green_highest_red')
-                  }
-                >
-                  <Text
-                    style={[
-                      styles.optChipText,
-                      newHighlightMode === 'lowest_green_highest_red' &&
-                      styles.optChipTextActive,
-                    ]}
-                  >
-                    Điểm ván nhỏ nhất Xanh • Cao nhất Đỏ
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -507,7 +485,7 @@ const styles = StyleSheet.create({
   },
   container: {
     padding: 20,
-    paddingTop: 56,
+    paddingTop: 34,
     paddingBottom: 40,
     backgroundColor: THEME.bg,
     flexGrow: 1,
@@ -516,38 +494,59 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 16,
-    gap: 8,
+    marginBottom: 14,
+    gap: 10,
   },
-  heroPill: {
+  brandGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     flexShrink: 1,
-    backgroundColor: THEME.badgeBg,
-    borderWidth: 1.5,
-    borderColor: THEME.ink,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+  },
+  brandMark: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: THEME.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandMarkText: {
+    color: THEME.cream,
+    fontSize: 18,
+    fontWeight: '900',
+  },
+  brandTitle: {
+    color: THEME.ink,
+    fontSize: 13,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
+  brandSub: {
+    color: THEME.muted,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  headerDivider: {
+    height: 1.5,
+    backgroundColor: THEME.ink,
+    opacity: 0.12,
+    marginBottom: 14,
   },
   historyBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     backgroundColor: THEME.cream,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     ...BRUTAL_BUTTON,
   },
   historyBtnText: {
     color: THEME.ink,
     fontSize: 12,
     fontWeight: '800',
-  },
-  heroPillText: {
-    color: THEME.ink,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.6,
   },
   title: {
     fontSize: 30,
@@ -666,8 +665,8 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 999,
-    backgroundColor: THEME.loseBg,
-    borderWidth: 1.5,
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
     borderColor: THEME.ink,
     alignItems: 'center',
     justifyContent: 'center',
@@ -773,6 +772,15 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: THEME.ink,
     ...BRUTAL_BORDER,
+  },
+  modalInputError: {
+    borderColor: THEME.loseText,
+  },
+  modalErrorText: {
+    color: THEME.loseText,
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 4,
   },
   iconRow: {
     flexDirection: 'row',
