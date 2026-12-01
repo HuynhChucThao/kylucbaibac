@@ -1,0 +1,38 @@
+# Dependencies & build outputs (merged from .gitignore)
+node_modules/
+.expo/
+dist/
+web-build/
+build/
+*.tsbuildinfo
+
+# Environment & logs
+.env
+.env.local
+.env.*.local
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS / Native signing artifacts
+.DS_Store
+Thumbs.db
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+.git/
+
+# Exclude monorepo root & backend so EAS builds mobile standalone
+# (backend references external local @core/api outside this git repo)
+/backend/
+/pnpm-workspace.yaml
+/pnpm-lock.yaml
+/package.json
+/app.json
+/tsconfig.json
+/.npmrc
