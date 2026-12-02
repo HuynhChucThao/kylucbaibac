@@ -7,13 +7,18 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { ConfirmModal, ConfirmVariant, ScoreCell } from '../components';
+import {
+  AppTouchable as TouchableOpacity,
+  ConfirmModal,
+  ConfirmVariant,
+  ScoreCell,
+} from '../components';
+import { playSound } from '../services/soundFeedback';
 import { useGameStore } from '../store/useGameStore';
 import { PenaltyRule, RANK_LABELS, Round, RoundEvent } from '../types/game';
 import { BRUTAL_BORDER, BRUTAL_BUTTON, THEME } from '../theme/neoBrutal';
@@ -54,6 +59,7 @@ export function GameBoardScreen() {
     continuePlaying,
     resetGame,
     saveAndExitGame,
+    soundEnabled,
     showToast,
   } = useGameStore();
 
@@ -126,6 +132,9 @@ export function GameBoardScreen() {
     rankSlots.every((id): id is string => id !== null);
 
   const listRef = useRef<FlatList<TableRow>>(null);
+  const directInputRefs = useRef<
+    Record<string, React.ComponentRef<typeof TextInput> | null>
+  >({});
 
   const tableRows = useMemo<TableRow[]>(() => {
     const running: Record<string, number> = {};
@@ -230,6 +239,7 @@ export function GameBoardScreen() {
           return next;
         });
       }
+      playSound('toi_trang', { enabled: soundEnabled });
       cancelPenaltyMode();
       return;
     }
@@ -265,18 +275,21 @@ export function GameBoardScreen() {
           return next;
         });
       }
+      playSound('penalty', { enabled: soundEnabled });
       cancelPenaltyMode();
       return;
     }
 
     // transfer mode (1-1)
     if (penaltyPicks.includes(playerId)) {
+      playSound('tap', { enabled: soundEnabled });
       setPenaltyPicks((prev) => prev.filter((id) => id !== playerId));
       return;
     }
 
     const nextPicks = [...penaltyPicks, playerId];
     if (nextPicks.length === 2) {
+      playSound('penalty', { enabled: soundEnabled });
       setPendingEvents((prev) => [
         ...prev,
         {
@@ -291,6 +304,7 @@ export function GameBoardScreen() {
       ]);
       cancelPenaltyMode();
     } else {
+      playSound('tap', { enabled: soundEnabled });
       setPenaltyPicks(nextPicks);
     }
   };
@@ -423,22 +437,50 @@ export function GameBoardScreen() {
 
   const handleDeleteEditingRound = () => {
     if (!editingRoundId) return;
+    playSound('undo', { enabled: soundEnabled });
     deleteRound(editingRoundId);
     handleCancelEdit();
     showToast('Đã xóa ván đấu!');
+  };
+
+  const handleToggleDirectSign = (playerId: string) => {
+    setDirectInputs((prev) => {
+      const current = prev[playerId] ?? '';
+      const isNeg = current.startsWith('-');
+      const rawDigits = current.replace(/[^0-9]/g, '');
+      const digits = rawDigits === '0' ? '' : rawDigits;
+      const next = isNeg ? digits : `-${digits}`;
+      return { ...prev, [playerId]: next };
+    });
+    directInputRefs.current[playerId]?.focus();
+  };
+
+  const handleChangeDirectDigits = (playerId: string, val: string) => {
+    setDirectInputs((prev) => {
+      const wasNeg = (prev[playerId] ?? '').startsWith('-');
+      const hasExplicitMinus = val.startsWith('-');
+      const cleanDigits = val
+        .replace(/[^0-9]/g, '')
+        .replace(/^0+(?=\d)/, '');
+      const isNeg = hasExplicitMinus || wasNeg;
+      return { ...prev, [playerId]: isNeg ? `-${cleanDigits}` : cleanDigits };
+    });
   };
 
   const parseDirectPoints = (): Record<string, number> => {
     const out: Record<string, number> = {};
     players.forEach((p) => {
       const parsed = parseInt(directInputs[p.id] ?? '0', 10);
-      out[p.id] = Number.isNaN(parsed) ? 0 : parsed;
+      out[p.id] = Number.isNaN(parsed) || parsed === 0 ? 0 : parsed;
     });
     return out;
   };
 
   const handleConfirmRound = () => {
     if (activeRule) return;
+    const hasToiTrang = pendingEvents.some(
+      (ev) => ev.mode === 'toi_trang' || ev.mode === 'toi_trang_all_lose',
+    );
     if (isFreeMode) {
       const pointsByPlayer = parseDirectPoints();
       if (editingRoundId) {
@@ -449,6 +491,9 @@ export function GameBoardScreen() {
         if (isFinished) return;
         recordDirectRound(pointsByPlayer, pendingEvents);
       }
+      playSound(hasToiTrang ? 'toi_trang' : 'confirm', {
+        enabled: soundEnabled,
+      });
       setDirectInputs({});
       setPendingEvents([]);
       return;
@@ -463,6 +508,9 @@ export function GameBoardScreen() {
       if (isFinished) return;
       recordRound(completedOrder, pendingEvents);
     }
+    playSound(hasToiTrang ? 'toi_trang' : 'confirm', {
+      enabled: soundEnabled,
+    });
     setRankSlots(Array(playerCount).fill(null));
     setPendingEvents([]);
   };
@@ -600,6 +648,7 @@ export function GameBoardScreen() {
         onCancel: () => setConfirmUndoRound(false),
         onConfirm: () => {
           setConfirmUndoRound(false);
+          playSound('undo', { enabled: soundEnabled });
           const lastRound = rounds[rounds.length - 1];
           if (lastRound && editingRoundId === lastRound.id) {
             handleCancelEdit();
@@ -1015,6 +1064,7 @@ export function GameBoardScreen() {
                   </Text>
                   <TouchableOpacity
                     style={styles.deleteRoundBtn}
+                    soundType="none"
                     onPress={handleDeleteEditingRound}
                   >
                     <Text style={styles.deleteRoundText}>Xóa</Text>
@@ -1082,35 +1132,76 @@ export function GameBoardScreen() {
             <View
               style={[
                 styles.tapRow,
+                isFreeMode && !activeRule && !isLargeScreen && playerCount >= 4 && styles.tapRowCompact,
                 isLargeScreen && playerCount === 4 && styles.tapRowGrid,
               ]}
             >
               {players.map((p, idx) => {
                 const pastel = THEME.pastels[idx % THEME.pastels.length];
                 if (isFreeMode && !activeRule) {
+                  const rawInput = directInputs[p.id] ?? '';
+                  const isNegative = rawInput.startsWith('-');
+                  const displayDigits = rawInput.replace(/[^0-9]/g, '');
                   return (
                     <View
                       key={p.id}
                       style={[
                         styles.tapChip,
+                        styles.tapChipFree,
                         isLargeScreen && playerCount === 4 && styles.tapChipGrid,
                         { backgroundColor: pastel },
                       ]}
                     >
-                      <Text style={styles.tapName}>
+                      <Text style={styles.tapName} numberOfLines={1}>
                         {p.displayName}
                       </Text>
-                      <TextInput
-                        style={styles.directInput}
-                        selectTextOnFocus
-                        keyboardType="numbers-and-punctuation"
-                        placeholder="0"
-                        placeholderTextColor={THEME.subtle}
-                        value={directInputs[p.id] ?? ''}
-                        onChangeText={(val) =>
-                          setDirectInputs((prev) => ({ ...prev, [p.id]: val }))
-                        }
-                      />
+                      <View
+                        style={[
+                          styles.directInputGroup,
+                          isNegative && styles.directInputGroupNeg,
+                        ]}
+                      >
+                        <TouchableOpacity
+                          style={[
+                            styles.directSignBtn,
+                            isLargeScreen && styles.directSignBtnLarge,
+                            isNegative && styles.directSignBtnNeg,
+                          ]}
+                          onPress={() => handleToggleDirectSign(p.id)}
+                          hitSlop={{ top: 6, bottom: 6, left: 6, right: 2 }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Đổi dấu cộng trừ cho ${p.displayName}`}
+                          accessibilityState={{ selected: isNegative }}
+                        >
+                          <Text
+                            style={[
+                              styles.directSignText,
+                              isNegative && styles.directSignTextNeg,
+                            ]}
+                          >
+                            {isNegative ? '−' : '+'}
+                          </Text>
+                        </TouchableOpacity>
+                        <TextInput
+                          ref={(el) => {
+                            directInputRefs.current[p.id] = el;
+                          }}
+                          style={[
+                            styles.directInputField,
+                            isNegative && styles.directInputFieldNeg,
+                          ]}
+                          selectTextOnFocus
+                          keyboardType="number-pad"
+                          placeholder="0"
+                          placeholderTextColor={
+                            isNegative ? 'rgba(153, 27, 27, 0.45)' : THEME.subtle
+                          }
+                          value={displayDigits}
+                          onChangeText={(val) =>
+                            handleChangeDirectDigits(p.id, val)
+                          }
+                        />
+                      </View>
                     </View>
                   );
                 }
@@ -1128,6 +1219,7 @@ export function GameBoardScreen() {
                   <TouchableOpacity
                     key={p.id}
                     disabled={isCardLocked}
+                    soundType={activeRule ? 'none' : 'tap'}
                     style={[
                       styles.tapChip,
                       isLargeScreen && playerCount === 4 && styles.tapChipGrid,
@@ -1183,6 +1275,7 @@ export function GameBoardScreen() {
                 (activeRule !== null || (!isFreeMode && !isOrderComplete)) &&
                 styles.btnDisabled,
               ]}
+              soundType="none"
               disabled={activeRule !== null || (!isFreeMode && !isOrderComplete)}
               onPress={handleConfirmRound}
             >
@@ -1981,6 +2074,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8,
   },
+  tapRowCompact: {
+    gap: 6,
+  },
   tapRowGrid: {
     flexWrap: 'wrap',
     gap: 8,
@@ -1993,6 +2089,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     ...BRUTAL_BUTTON,
+  },
+  tapChipFree: {
+    paddingHorizontal: 4,
   },
   tapChipGrid: {
     flexBasis: '48%',
@@ -2014,20 +2113,62 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     marginTop: 2,
   },
-  directInput: {
+  directInputGroup: {
     width: '100%',
-    height: 30,
+    height: 32,
     marginTop: 5,
+    flexDirection: 'row',
+    alignItems: 'stretch',
     backgroundColor: THEME.surface,
     borderWidth: 1.5,
     borderColor: THEME.ink,
     borderRadius: 8,
+  },
+  directInputGroupNeg: {
+    backgroundColor: THEME.loseBg,
+    borderColor: THEME.loseText,
+  },
+  directSignBtn: {
+    width: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: THEME.surfaceAlt,
+    borderRightWidth: 1.5,
+    borderRightColor: THEME.ink,
+    borderTopLeftRadius: 6.5,
+    borderBottomLeftRadius: 6.5,
+  },
+  directSignBtnLarge: {
+    width: 30,
+  },
+  directSignBtnNeg: {
+    backgroundColor: THEME.loseText,
+    borderRightColor: THEME.loseText,
+  },
+  directSignText: {
+    color: THEME.ink,
+    fontSize: 16,
+    fontWeight: '900',
+    lineHeight: 18,
+    includeFontPadding: false,
+  },
+  directSignTextNeg: {
+    color: THEME.surface,
+  },
+  directInputField: {
+    flex: 1,
+    minWidth: 0,
     textAlign: 'center',
     color: THEME.ink,
     fontSize: 15,
     fontWeight: '900',
-    paddingHorizontal: 4,
+    paddingHorizontal: 2,
     paddingVertical: 0,
+    borderTopRightRadius: 6.5,
+    borderBottomRightRadius: 6.5,
+  },
+  directInputFieldNeg: {
+    color: THEME.loseText,
   },
   actions: {
     flexDirection: 'row',
