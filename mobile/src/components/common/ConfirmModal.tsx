@@ -3,9 +3,9 @@ import {
   Modal,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import { AppTouchable as TouchableOpacity } from './AppTouchable';
 import { BRUTAL_BORDER, BRUTAL_BUTTON, THEME } from '../../theme/neoBrutal';
 
 export type ConfirmVariant = 'primary' | 'danger' | 'amber';

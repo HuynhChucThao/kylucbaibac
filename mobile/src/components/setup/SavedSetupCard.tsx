@@ -1,6 +1,7 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { AppTouchable as TouchableOpacity } from '../common/AppTouchable';
 import { SavedTableSetup } from '../../types/game';
 import { BRUTAL_BORDER, BRUTAL_BUTTON, THEME } from '../../theme/neoBrutal';
 

@@ -5,14 +5,15 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { ConfirmModal } from '../components';
+import { AppTouchable as TouchableOpacity, ConfirmModal } from '../components';
+import { playSound } from '../services/soundFeedback';
 import { useGameStore } from '../store/useGameStore';
 import { BRUTAL_BORDER, BRUTAL_BUTTON, THEME } from '../theme/neoBrutal';
 import {
@@ -67,6 +68,8 @@ export function HomeScreen() {
     deleteCustomGame,
     resumeSavedGame,
     deleteSavedGame,
+    soundEnabled,
+    setSoundEnabled,
     showToast,
   } = useGameStore();
 
@@ -75,6 +78,7 @@ export function HomeScreen() {
   );
   const [deletingCustomGame, setDeletingCustomGame] =
     useState<CustomGameDefinition | null>(null);
+  const [showHomeSettings, setShowHomeSettings] = useState<boolean>(false);
 
   // Create new game modal state
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
@@ -155,22 +159,32 @@ export function HomeScreen() {
               <Text style={styles.brandMarkText}>♠</Text>
             </View>
             <View>
-              <Text style={styles.brandTitle}>KÝ LỤC BÀI BẠC</Text>
+              <Text style={styles.brandTitle}>KÝ SỰ BÀI BẠC</Text>
               <Text style={styles.brandSub}>Nhanh • Gọn • Lẹ</Text>
             </View>
           </View>
-          <TouchableOpacity
-            style={styles.historyBtn}
-            onPress={() => {
-              openHistory();
-              router.push('/history');
-            }}
-          >
-            <Ionicons name="time-outline" size={15} color={THEME.ink} />
-            <Text style={styles.historyBtnText}>
-              Lịch sử{gameHistory.length > 0 ? ` (${gameHistory.length})` : ''}
-            </Text>
-          </TouchableOpacity>
+          <View style={styles.topActions}>
+            <TouchableOpacity
+              style={styles.settingsIconBtn}
+              onPress={() => setShowHomeSettings(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Cài đặt âm thanh"
+            >
+              <Ionicons name="settings-outline" size={16} color={THEME.ink} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.historyBtn}
+              onPress={() => {
+                openHistory();
+                router.push('/history');
+              }}
+            >
+              <Ionicons name="time-outline" size={15} color={THEME.ink} />
+              <Text style={styles.historyBtnText}>
+                Lịch sử{gameHistory.length > 0 ? ` (${gameHistory.length})` : ''}
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         <View style={styles.headerDivider} />
@@ -482,6 +496,62 @@ export function HomeScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {/* Home Quick Settings Modal */}
+      <Modal
+        visible={showHomeSettings}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowHomeSettings(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.settingsModalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Cài đặt</Text>
+              <TouchableOpacity
+                onPress={() => setShowHomeSettings(false)}
+                accessibilityLabel="Đóng cài đặt"
+              >
+                <Ionicons name="close" size={22} color={THEME.ink} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.settingRow}>
+              <View style={styles.settingIconBox}>
+                <Ionicons
+                  name={soundEnabled ? 'volume-high' : 'volume-mute'}
+                  size={18}
+                  color={THEME.ink}
+                />
+              </View>
+              <View style={styles.settingInfo}>
+                <Text style={styles.settingLabel}>Âm thanh hiệu ứng</Text>
+                <Text style={styles.settingDesc}>
+                  Tiếng bấm nút, chốt ván, phạt & chiến thắng
+                </Text>
+              </View>
+              <Switch
+                value={soundEnabled}
+                onValueChange={(nextVal) => {
+                  void setSoundEnabled(nextVal);
+                  if (nextVal) {
+                    playSound('confirm', { force: true });
+                  }
+                }}
+                trackColor={{ false: '#D4D4D8', true: THEME.sage }}
+                thumbColor={THEME.surface}
+              />
+            </View>
+
+            <TouchableOpacity
+              style={styles.settingsDoneBtn}
+              onPress={() => setShowHomeSettings(false)}
+            >
+              <Text style={styles.settingsDoneText}>Xong</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -540,6 +610,20 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.ink,
     opacity: 0.12,
     marginBottom: 14,
+  },
+  topActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  settingsIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 999,
+    backgroundColor: THEME.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...BRUTAL_BUTTON,
   },
   historyBtn: {
     flexDirection: 'row',
@@ -867,6 +951,66 @@ const styles = StyleSheet.create({
   modalSaveText: {
     color: THEME.surface,
     fontWeight: '800',
+    fontSize: 13,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  settingsModalCard: {
+    width: '100%',
+    maxWidth: 360,
+    alignSelf: 'center',
+    backgroundColor: THEME.surface,
+    borderRadius: 18,
+    padding: 16,
+    ...BRUTAL_BORDER,
+  },
+  settingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: THEME.bg,
+    borderRadius: 12,
+    padding: 12,
+    ...BRUTAL_BORDER,
+  },
+  settingIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: THEME.cream,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...BRUTAL_BORDER,
+  },
+  settingInfo: {
+    flex: 1,
+  },
+  settingLabel: {
+    color: THEME.ink,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  settingDesc: {
+    color: THEME.muted,
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  settingsDoneBtn: {
+    marginTop: 14,
+    backgroundColor: THEME.sage,
+    borderRadius: 10,
+    paddingVertical: 11,
+    alignItems: 'center',
+    ...BRUTAL_BUTTON,
+  },
+  settingsDoneText: {
+    color: THEME.surface,
+    fontWeight: '900',
     fontSize: 13,
   },
 });

@@ -3,11 +3,11 @@ import {
   StyleProp,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
   ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { AppTouchable as TouchableOpacity } from './AppTouchable';
 import { BRUTAL_BUTTON, THEME } from '../../theme/neoBrutal';
 
 interface ScreenHeaderProps {

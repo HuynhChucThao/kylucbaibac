@@ -4,9 +4,9 @@ import {
   StyleSheet,
   Text,
   TextStyle,
-  TouchableOpacity,
   ViewStyle,
 } from 'react-native';
+import { AppTouchable as TouchableOpacity } from './AppTouchable';
 import { BRUTAL_BUTTON, THEME } from '../../theme/neoBrutal';
 
 export type BrutalButtonVariant =

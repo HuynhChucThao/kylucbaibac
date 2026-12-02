@@ -3,12 +3,15 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { ConfirmModal, ScreenHeader } from '../components';
+import {
+  AppTouchable as TouchableOpacity,
+  ConfirmModal,
+  ScreenHeader,
+} from '../components';
 import { useGameStore } from '../store/useGameStore';
 import { BRUTAL_BORDER, BRUTAL_BUTTON, THEME } from '../theme/neoBrutal';
 import { SavedGameSession } from '../types/game';

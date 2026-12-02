@@ -7,11 +7,13 @@ import {
   Switch,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ScreenHeader } from '../components';
+import {
+  AppTouchable as TouchableOpacity,
+  ScreenHeader,
+} from '../components';
 import {
   DEFAULT_PENALTY_RULES,
   DEFAULT_RANK_POINTS,

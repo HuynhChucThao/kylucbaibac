@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
+  AppTouchable as TouchableOpacity,
   ConfirmModal,
   SavedSetupCard,
   ScreenHeader,
@@ -177,7 +178,7 @@ export function SetupScreen() {
                 selected={selectedSetupId === setup.id}
                 rankSummary={
                   isFreeMode
-                    ? 'Nhập điểm +/- trực tiếp'
+                    ? 'Nhập điểm trực tiếp'
                     : formatRankSummary(setup.playerCount, setup.rankPoints)
                 }
                 targetSummary={formatTargetSummary(

@@ -1,15 +1,18 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { ConfirmModal } from '../components';
+import {
+  AppTouchable as TouchableOpacity,
+  ConfirmModal,
+} from '../components';
+import { playSound } from '../services/soundFeedback';
 import { useGameStore } from '../store/useGameStore';
 import { BRUTAL_BORDER, BRUTAL_BUTTON, THEME } from '../theme/neoBrutal';
 
@@ -38,12 +41,21 @@ export function FinishSummaryScreen() {
     winCondition,
     viewingHistory,
     gameHistory,
+    soundEnabled,
     openBoardReview,
     resetGame,
     saveCurrentGameToHistory,
     exitHistoryGameView,
     undoLastRound,
   } = useGameStore();
+
+  useEffect(() => {
+    if (!viewingHistory) {
+      playSound('win', { enabled: soundEnabled });
+    }
+    // Play victory fanfare once on initial mount when finishing a match
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const [confirmUndoRound, setConfirmUndoRound] = useState<boolean>(false);
   const isSavedToHistory = Boolean(
@@ -184,7 +196,7 @@ export function FinishSummaryScreen() {
       .map((s) => s.player.displayName);
 
     return { standings, awards, topWinners };
-  }, [players, rounds, playerCount]);
+  }, [players, rounds, playerCount, winCondition]);
 
   const winner = players.find((p) => p.id === winnerId);
   const lastRoundNumber =

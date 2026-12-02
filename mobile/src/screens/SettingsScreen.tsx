@@ -7,7 +7,6 @@ import {
   Switch,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import {
@@ -16,7 +15,11 @@ import {
   PenaltyMode,
   PenaltyRule,
 } from '../types/game';
-import { ConfirmModal, ScreenHeader } from '../components';
+import {
+  AppTouchable as TouchableOpacity,
+  ConfirmModal,
+  ScreenHeader,
+} from '../components';
 import { useRouter } from 'expo-router';
 import { useGameStore } from '../store/useGameStore';
 import { BRUTAL_BORDER, BRUTAL_BUTTON, THEME } from '../theme/neoBrutal';
